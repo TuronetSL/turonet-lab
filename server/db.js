@@ -152,9 +152,13 @@ export function snapshot() {
 
 /** Replaces everything with an exported backup (inside a transaction). */
 export function restore(data) {
+  // Keep the record of migrations already applied, so importing doesn't re-run them
+  const applied = db.prepare("SELECT key, value FROM settings WHERE key LIKE 'migration_%'").all()
   db.exec('BEGIN')
   try {
     for (const t of ['sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings']) db.exec(`DELETE FROM ${t}`)
+    const keep = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
+    for (const m of applied) keep.run(m.key, m.value)
     const ins = (table, cols, rows) => {
       const stmt = db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
       for (const r of rows || []) stmt.run(...cols.map((c) => toSql(r[c])))
@@ -180,12 +184,21 @@ export function clearExamples() {
 }
 
 // ——— First run: 1º ASIR modules with their topics, plus a few examples ———
+const INGLES_TOPICS = [
+  'Vocabulario técnico de informática y redes',
+  'Comprensión de documentación técnica',
+  'Emails y comunicación escrita profesional',
+  'Soporte técnico y atención al cliente',
+  'Presentaciones y reuniones en inglés',
+  'CV, carta de presentación y entrevista de trabajo',
+]
 const SEED = [
   ['Implantación de Sistemas Operativos', 'ISO', 'indigo', 'monitor', ['Instalación de sistemas operativos', 'Usuarios, grupos y permisos', 'Sistemas de archivos', 'Procesos y servicios', 'Dominios y Active Directory', 'Scripts en Bash y PowerShell']],
   ['Planificación y Administración de Redes', 'PAR', 'sky', 'network', ['Modelos OSI y TCP/IP', 'Direccionamiento IPv4 y subnetting', 'Cableado estructurado', 'Switching y VLANs', 'Enrutamiento', 'IPv6']],
   ['Fundamentos de Hardware', 'FH', 'amber', 'cpu', ['Componentes del ordenador', 'Montaje y mantenimiento', 'Almacenamiento y RAID', 'Virtualización', 'Periféricos e impresoras']],
   ['Gestión de Bases de Datos', 'GBD', 'emerald', 'database', ['Modelo entidad-relación', 'Modelo relacional y normalización', 'SQL: DDL', 'SQL: DML y consultas', 'Vistas, usuarios y permisos']],
   ['Lenguajes de Marcas', 'LMSGI', 'rose', 'code', ['HTML y CSS', 'XML, DTD y XSD', 'XPath y XSLT', 'JSON']],
+  ['Inglés profesional', 'IP', 'purple', 'languages', INGLES_TOPICS],
 ]
 
 function seed() {
@@ -258,3 +271,19 @@ function seed() {
   db.prepare("INSERT INTO settings (key, value) VALUES ('seeded', '1')").run()
 }
 seed()
+
+// ——— Migraciones: cambios en los datos de quien ya tiene el panel instalado (cada una se ejecuta una sola vez) ———
+function migrate(flag, fn) {
+  if (db.prepare('SELECT value FROM settings WHERE key = ?').get(flag)) return
+  fn()
+  db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)').run(flag, new Date().toISOString())
+}
+
+// 2026-12: añadir Inglés profesional si no existe ya (por siglas o por nombre)
+migrate('migration_ingles_ip', () => {
+  const exists = db.prepare("SELECT 1 FROM subjects WHERE upper(code) = 'IP' OR lower(name) LIKE '%ingl%'").get()
+  if (exists) return
+  const id = Number(db.prepare('INSERT INTO subjects (name, code, color, icon) VALUES (?, ?, ?, ?)').run('Inglés profesional', 'IP', 'purple', 'languages').lastInsertRowid)
+  const ins = db.prepare('INSERT INTO topics (subject_id, name, position, done) VALUES (?, ?, ?, 0)')
+  INGLES_TOPICS.forEach((t, i) => ins.run(id, t, i))
+})
