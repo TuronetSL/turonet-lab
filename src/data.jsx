@@ -117,6 +117,19 @@ export function DataProvider({ children }) {
     reload()
   }, [reload])
 
+  // When you come back to the tab, pick up changes made in the background (e.g. the hourly Moodle sync)
+  useEffect(() => {
+    let last = Date.now()
+    const onFocus = () => {
+      if (document.visibilityState === 'visible' && Date.now() - last > 60000) {
+        last = Date.now()
+        reload()
+      }
+    }
+    document.addEventListener('visibilitychange', onFocus)
+    return () => document.removeEventListener('visibilitychange', onFocus)
+  }, [reload])
+
   const actions = useMemo(
     () => ({
       reload,
@@ -150,6 +163,17 @@ export function DataProvider({ children }) {
       },
       async clearExamples() {
         setData(await api('POST', '/clear-examples'))
+      },
+      moodleStatus: () => api('GET', '/moodle'),
+      async moodleSync() {
+        const r = await api('POST', '/moodle/sync')
+        setData(r.data)
+        return r
+      },
+      async moodleSetCourse(course, subjectId) {
+        const r = await api('PUT', '/moodle/course', { course, subject_id: subjectId })
+        setData(r.data)
+        return r.status
       },
     }),
     [reload],

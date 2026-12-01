@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { ChevronLeft, ChevronRight, FlaskConical, FolderKanban, GraduationCap, ListTodo, Plus, Timer } from 'lucide-react'
 import { GlassCard, PageTitle, ease } from '../components/ui.jsx'
 import { Button, Drawer, Toggle, useToast } from '../components/kit.jsx'
-import { SubjectBadge, SubjectSelect, TaskStatusPill } from '../components/common.jsx'
+import { MoodleBadge, SubjectBadge, SubjectSelect, TaskStatusPill } from '../components/common.jsx'
 import { formatMinutes, typeOf, useData, useLookups } from '../data.jsx'
 import { getColor } from '../icons.js'
 import { useNav } from '../nav.jsx'
@@ -355,7 +355,7 @@ export default function Calendar() {
                   >
                     <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${exam ? 'bg-white/20' : 'bg-white text-slate-500 shadow-sm'}`}><Icon size={15} /></span>
                     <span className="min-w-0 flex-1">
-                      <span className={`block text-[11px] font-semibold uppercase tracking-wide ${exam ? 'text-white/80' : 'text-slate-400'}`}>{typeOf(t.type).label}</span>
+                      <span className={`flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide ${exam ? 'text-white/80' : 'text-slate-400'}`}>{typeOf(t.type).label} <MoodleBadge task={t} onDark={exam} /></span>
                       <span className={`block text-[14px] font-semibold ${isDone(t) ? 'line-through opacity-70' : ''}`}>{t.title}</span>
                       <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
                         {exam ? <span className="rounded-full bg-white/20 px-2 py-0.5 text-[11px] font-medium">{s?.name || 'Sin asignatura'}</span> : <SubjectBadge subjectId={t.subject_id} />}

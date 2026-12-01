@@ -42,6 +42,19 @@ export function PriorityPill({ priority }) {
   return <Pill tone={p.tone}>{p.label}</Pill>
 }
 
+/** Small orange "M" mark for tasks imported from Moodle. */
+export function MoodleBadge({ task, onDark = false }) {
+  if (task?.source !== 'moodle') return null
+  return (
+    <span
+      title={`Importada de Moodle${task.external_course ? ` · ${task.external_course}` : ''}`}
+      className={`inline-flex h-4 shrink-0 items-center rounded px-1 text-[9px] font-bold tracking-wide ${onDark ? 'bg-white/25 text-white' : 'bg-orange-100 text-orange-600'}`}
+    >
+      MOODLE
+    </span>
+  )
+}
+
 /** Thin progress bar. */
 export function Bar({ value, color = '#6366f1', className = 'h-1.5' }) {
   const pct = Math.max(0, Math.min(1, value || 0)) * 100

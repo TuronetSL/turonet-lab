@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { CalendarClock, Columns3, GraduationCap, List, ListTodo, Plus, Server, Timer, Trash2, Trophy } from 'lucide-react'
 import { GlassCard, PageTitle, Pill, formatNumber } from '../components/ui.jsx'
 import { Button, EmptyState, Field, IconButton, Input, Modal, SearchInput, Select, Textarea, td, th, useConfirm, useToast } from '../components/kit.jsx'
-import { PriorityPill, SubjectBadge, SubjectSelect, TaskStatusPill } from '../components/common.jsx'
+import { MoodleBadge, PriorityPill, SubjectBadge, SubjectSelect, TaskStatusPill } from '../components/common.jsx'
 import { PRIORITIES, TASK_STATUSES, TASK_TYPES, daysUntil, dueLabel, formatDate, formatMinutes, statusOf, typeOf, useData, useLookups, useProxmox } from '../data.jsx'
 import { useNav } from '../nav.jsx'
 import { useTimer } from '../timer.jsx'
@@ -136,6 +136,7 @@ function TaskCard({ task, onOpen, onDragStart }) {
       <div className="mb-1.5 flex items-center gap-1.5">
         <SubjectBadge subjectId={task.subject_id} short />
         <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">{typeOf(task.type).label}</span>
+        <MoodleBadge task={task} />
         {task.priority === 'alta' && <span className="ml-auto h-2 w-2 rounded-full bg-rose-500" title="Prioridad alta" />}
       </div>
       <p className="text-[13px] font-semibold leading-snug text-slate-800">{task.title}</p>
@@ -209,6 +210,7 @@ function ExamCard({ exam, index, onOpen }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="mb-1 flex items-center gap-1.5">
           <SubjectBadge subjectId={exam.subject_id} short />
+          <MoodleBadge task={exam} />
           {exam.priority === 'alta' && <span className="h-2 w-2 rounded-full bg-rose-500" title="Prioridad alta" />}
         </div>
         <p className="text-[14px] font-semibold leading-snug text-slate-800">{exam.title}</p>

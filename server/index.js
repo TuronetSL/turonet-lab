@@ -6,9 +6,11 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as store from './db.js'
 import { createProxmox, POWER_ACTIONS } from './proxmox.js'
+import { createMoodle } from './moodle.js'
 
 const app = express()
 const pve = createProxmox()
+const moodle = createMoodle()
 const PASSWORD = process.env.PANEL_PASSWORD || ''
 const sessions = new Set()
 
@@ -122,6 +124,17 @@ app.post('/api/clear-examples', wrap(() => {
   return store.snapshot()
 }))
 app.put('/api/settings', wrap((req) => store.setSettings(req.body || {})))
+
+// ——— Moodle (calendar export) ———
+app.get('/api/moodle', wrap(() => moodle.status()))
+app.post('/api/moodle/sync', wrap(async () => ({ result: await moodle.sync(), status: moodle.status(), data: store.snapshot() })))
+app.put('/api/moodle/course', wrap((req) => {
+  const course = String(req.body?.course || '').trim()
+  const subjectId = req.body?.subject_id == null ? null : Number(req.body.subject_id)
+  if (!course || (subjectId !== null && !Number.isInteger(subjectId))) throw Object.assign(new Error('Datos no válidos'), { status: 400 })
+  moodle.setCourseSubject(course, subjectId)
+  return { status: moodle.status(), data: store.snapshot() }
+}))
 app.put('/api/vm_meta/:vmid', wrap((req) => {
   if (!/^\d{1,9}$/.test(req.params.vmid)) throw Object.assign(new Error('VMID no válido'), { status: 400 })
   return store.upsertVmMeta(Number(req.params.vmid), req.body || {})
@@ -163,4 +176,11 @@ app.listen(PORT, HOST, () => {
   console.log(`Turonet Lab escuchando en http://${HOST}:${PORT}`)
   console.log(pve.mode === 'demo' ? '→ Modo DEMO (no hay token de Proxmox en .env)' : `→ Conectado a Proxmox en ${pve.url}`)
   if (!PASSWORD) console.log('→ Sin contraseña (PANEL_PASSWORD vacío)')
+  if (moodle.configured) {
+    const minutes = Math.max(15, Number(process.env.MOODLE_SYNC_MINUTES) || 60)
+    console.log(`→ Moodle: sincronización cada ${minutes} min (${moodle.status().host})`)
+    const run = () => moodle.sync().then((r) => console.log(`  Moodle: +${r.added} nuevas, ${r.updated} actualizadas`)).catch((e) => console.log(`  Moodle: ${e.message}`))
+    setTimeout(run, 10000)
+    setInterval(run, minutes * 60000)
+  }
 })

@@ -1,8 +1,110 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Database, Download, Eraser, FlaskConical, RefreshCw, Save, Server, Upload, User, XCircle } from 'lucide-react'
+import { CheckCircle2, Database, Download, Eraser, FlaskConical, GraduationCap, RefreshCw, Save, Server, Upload, User, XCircle } from 'lucide-react'
 import { GlassCard, PageTitle } from '../components/ui.jsx'
 import { Button, Field, Input, useConfirm, useToast } from '../components/kit.jsx'
+import { SubjectSelect } from '../components/common.jsx'
 import { useData, useProxmox } from '../data.jsx'
+
+function timeAgo(iso) {
+  if (!iso) return 'nunca'
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000)
+  if (min < 1) return 'hace un momento'
+  if (min < 60) return `hace ${min} min`
+  const h = Math.round(min / 60)
+  if (h < 24) return `hace ${h} h`
+  return new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+function MoodleSection() {
+  const { moodleStatus, moodleSync, moodleSetCourse } = useData()
+  const toast = useToast()
+  const [st, setSt] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    moodleStatus().then(setSt).catch((e) => setSt({ error: e.message }))
+  }, [moodleStatus])
+
+  const sync = async () => {
+    setBusy(true)
+    try {
+      const r = await moodleSync()
+      setSt(r.status)
+      const { added, updated } = r.result
+      toast(added || updated ? `Moodle: ${added} nuevas, ${updated} actualizadas` : 'Moodle: todo al día', added || updated ? 'success' : 'info')
+    } catch (e) {
+      toast(e.message, 'error')
+      moodleStatus().then(setSt).catch(() => {})
+    } finally {
+      setBusy(false)
+    }
+  }
+  const setCourse = async (course, subjectId) => {
+    try {
+      setSt(await moodleSetCourse(course, subjectId))
+      toast(`${course} asignado`)
+    } catch (e) {
+      toast(e.message, 'error')
+    }
+  }
+
+  const last = st?.lastResult
+  return (
+    <Section icon={GraduationCap} title="Moodle del instituto" text="Importa automáticamente tus tareas y exámenes desde el calendario de Moodle" delay={0.2}>
+      {!st ? (
+        <p className="text-[12px] text-slate-500">Cargando…</p>
+      ) : !st.configured ? (
+        <div className="space-y-3 text-[12px] text-slate-600">
+          <div className="flex items-start gap-3 rounded-2xl bg-amber-50 px-4 py-3">
+            <FlaskConical size={18} className="mt-0.5 text-amber-600" />
+            <p><b className="text-slate-800">Sin configurar.</b> Falta la URL del calendario de Moodle en el archivo <code className="rounded bg-slate-100 px-1">.env</code> del servidor.</p>
+          </div>
+          <ol className="list-decimal space-y-1 pl-5">
+            <li>En Moodle: <b>Calendario → Importar o exportar calendarios → Exportar calendario</b>.</li>
+            <li>Elige <b>Todos los eventos</b> e <b>Intervalo personalizado</b>, y pulsa <b>Obtener URL del calendario</b>.</li>
+            <li>Pégala en el <code className="rounded bg-slate-100 px-1">.env</code> como <code className="rounded bg-slate-100 px-1">MOODLE_ICAL_URL=…</code> y reinicia el servicio.</li>
+          </ol>
+          <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500">La URL lleva un código privado: trátala como una contraseña. Se queda en el servidor y nunca llega al navegador.</p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className={`flex flex-wrap items-start gap-3 rounded-2xl px-4 py-3 ${last && !last.ok ? 'bg-rose-50' : 'bg-emerald-50'}`}>
+            {last && !last.ok ? <XCircle size={18} className="mt-0.5 text-rose-600" /> : <CheckCircle2 size={18} className="mt-0.5 text-emerald-600" />}
+            <div className="flex-1 text-[12px]">
+              <p className="font-semibold text-slate-800">Conectado a {st.host}</p>
+              <p className="text-slate-600">
+                {last && !last.ok
+                  ? `Error en la última sincronización: ${last.error}`
+                  : `Última sincronización: ${timeAgo(st.lastSync)} · ${st.imported} tareas importadas${last ? ` · ${last.total} eventos en el calendario` : ''}`}
+              </p>
+            </div>
+            <Button size="sm" icon={RefreshCw} onClick={sync} disabled={busy}>{busy ? 'Sincronizando…' : 'Sincronizar ahora'}</Button>
+          </div>
+
+          {st.courses.length > 0 && (
+            <div>
+              <p className="mb-2 text-[12px] font-semibold text-slate-700">Cursos de Moodle → tus asignaturas</p>
+              <ul className="space-y-1.5">
+                {st.courses.map((c) => (
+                  <li key={c.name} className="flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-3 py-2">
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-mono text-[12px] font-semibold text-slate-800">{c.name}</span>
+                      <span className="text-[11px] text-slate-500">{c.tasks} tarea{c.tasks === 1 ? '' : 's'} · {c.auto ? (c.subject_id ? 'asignado automáticamente' : 'sin asignar') : 'asignado por ti'}</span>
+                    </span>
+                    <SubjectSelect value={c.subject_id} onChange={(v) => setCourse(c.name, v)} emptyLabel="Ninguna" className="w-56" />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p className="text-[11px] leading-relaxed text-slate-500">
+            Se sincroniza sola cada hora. Lo que tenga "examen", "prueba" o "parcial" en el título entra como examen. Tus cambios (estado, tipo, título) no se pisan; si el profesor cambia una fecha en Moodle, se actualiza aquí.
+          </p>
+        </div>
+      )}
+    </Section>
+  )
+}
 
 function Section({ icon: Icon, title, text, children, delay }) {
   return (
@@ -137,6 +239,7 @@ pveum acl modify / -token 'turonetlab@pve!panel' -role TuronetLab`}</Code>
           </Section>
         </div>
       </div>
+      <MoodleSection />
     </div>
   )
 }

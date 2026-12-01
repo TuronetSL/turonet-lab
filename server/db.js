@@ -72,6 +72,17 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 `)
 
+// Columns added after the first version (ALTER TABLE only if they're missing)
+{
+  const cols = db.prepare('PRAGMA table_info(tasks)').all().map((c) => c.name)
+  const add = (name, type) => !cols.includes(name) && db.exec(`ALTER TABLE tasks ADD COLUMN ${name} ${type}`)
+  add('source', 'TEXT') //          'moodle' for imported tasks, NULL for your own
+  add('external_id', 'TEXT') //     Moodle event UID
+  add('external_due', 'TEXT') //    last due date Moodle gave us (to detect when a teacher changes it)
+  add('external_course', 'TEXT') // Moodle course name (to map it to a subject)
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_tasks_external_id ON tasks(external_id) WHERE external_id IS NOT NULL')
+}
+
 /** Columns the API is allowed to write, per table. Anything else in a request is ignored. */
 export const TABLES = {
   subjects: ['name', 'code', 'color', 'icon', 'teacher'],
@@ -165,7 +176,7 @@ export function restore(data) {
     }
     ins('subjects', ['id', ...TABLES.subjects, 'created_at'], data.subjects)
     ins('topics', ['id', ...TABLES.topics], data.topics)
-    ins('tasks', ['id', ...TABLES.tasks, 'created_at'], data.tasks)
+    ins('tasks', ['id', ...TABLES.tasks, 'created_at', 'source', 'external_id', 'external_due', 'external_course'], data.tasks)
     ins('notes', ['id', ...TABLES.notes, 'created_at'], data.notes)
     ins('sessions', ['id', ...TABLES.sessions], data.sessions)
     ins('vm_meta', ['vmid', 'alias', 'purpose', 'subject_id', 'notes', 'favorite'], data.vm_meta)

@@ -186,6 +186,25 @@ Sin Git: repite la opción B del paso 3.2 y vuelve a ejecutar `bash /opt/turonet
 
 ---
 
+## 4. Importar tareas desde Moodle (opcional)
+
+El panel puede leer el calendario de tu Moodle y crear solas las tareas y exámenes.
+
+1. En Moodle: **Calendario → Importar o exportar calendarios → Exportar calendario**.
+2. Elige **Todos los eventos** e **Intervalo personalizado**, y pulsa **Obtener URL del calendario**.
+3. Pon esa URL en el `.env` como `MOODLE_ICAL_URL=...` y reinicia (`systemctl restart turonet-lab`).
+
+La URL lleva un código privado (`authtoken`): trátala como una contraseña y no la subas a GitHub.
+
+Cómo funciona:
+- Se sincroniza al arrancar y después cada hora (`MOODLE_SYNC_MINUTES`). En **Ajustes → Moodle** hay un botón para sincronizar al momento.
+- Cada curso de Moodle (p. ej. `ASIR1-ISOII`) se asigna a tu asignatura por sus siglas; puedes corregirlo en Ajustes.
+- Lo que tenga *examen*, *prueba* o *parcial* en el título entra como **Examen**; *práctica* como Práctica; el resto como Tarea.
+- Una entrega "a las 00:00" cuenta como del día anterior (es lo que quiere decir el profesor).
+- Lo que ya había vencido al importarlo entra como **Entregada**.
+- **Respeta tus cambios**: estado, tipo y título no se tocan. Si el profesor cambia la fecha en Moodle, se actualiza (salvo que la hayas movido tú).
+- Solo lee: nunca envía nada a Moodle. La URL se queda en el servidor y no llega al navegador.
+
 ## Seguridad
 
 - **No lo abras a Internet** (sin redirigir puertos en el router). Si quieres entrar desde fuera, usa una VPN como WireGuard o Tailscale.
