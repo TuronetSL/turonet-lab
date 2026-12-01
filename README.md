@@ -104,7 +104,14 @@ Antes de usar una IP, comprueba que nadie la tiene (desde tu PC: `ping 192.168.1
 
 ### 3.2 Llevar el proyecto al contenedor
 
-**En tu PC** (PowerShell, dentro de la carpeta que contiene `turonet-lab`), empaqueta sin `node_modules`, sin datos y sin tu `.env`:
+**Opción A: con Git (recomendada).** Dentro del contenedor:
+
+```bash
+apt update && apt install -y git
+git clone https://github.com/TuronetSL/turonet-lab.git /opt/turonet-lab
+```
+
+**Opción B: sin Git.** En tu PC (PowerShell, dentro de la carpeta que contiene `turonet-lab`), empaqueta sin `node_modules`, sin datos y sin tu `.env`:
 
 ```powershell
 tar -czf turonet-lab.tar.gz --exclude=node_modules --exclude=data --exclude=.env --exclude=dist --exclude=.claude turonet-lab
@@ -159,7 +166,21 @@ systemctl restart turonet-lab         # reiniciar (por ejemplo, tras cambiar .en
 
 ### 3.6 Actualizar a una versión nueva
 
-Repite el paso 3.2 (empaquetar, `scp`, `pct push`, `tar`) y vuelve a ejecutar `bash /opt/turonet-lab/deploy/install.sh`. Tu `.env` y tus datos (`data/`) se conservan.
+Si lo instalaste con Git, dentro del contenedor:
+
+```bash
+bash /opt/turonet-lab/deploy/update.sh
+```
+
+Descarga los cambios de GitHub (`git pull`), recompila y reinicia el servicio. Tu `.env` y tus datos (`data/`) se conservan.
+
+Sin Git: repite la opción B del paso 3.2 y vuelve a ejecutar `bash /opt/turonet-lab/deploy/install.sh`.
+
+### 3.7 Flujo de trabajo con Git
+
+1. Haces cambios en tu PC y los pruebas con `npm run dev`.
+2. `git add -A` → `git commit -m "Qué he cambiado"` → `git push`.
+3. En el contenedor: `bash /opt/turonet-lab/deploy/update.sh`.
 
 > Para practicar más: pon Nginx delante con HTTPS, crea un registro DNS `lab.turonet.local`, o limita con el cortafuegos de Proxmox el puerto 3001 a tu red local y a la de WireGuard.
 
