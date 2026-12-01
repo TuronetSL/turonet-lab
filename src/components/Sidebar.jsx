@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { FlaskConical, GraduationCap, LayoutGrid, ListTodo, NotebookPen, Server, Settings, Timer } from 'lucide-react'
+import { CalendarDays, FlaskConical, GraduationCap, LayoutGrid, ListTodo, NotebookPen, Server, Settings, Timer } from 'lucide-react'
 import { useNav } from '../nav.jsx'
 import { daysUntil, isOpen, useData, useProxmox } from '../data.jsx'
 import { useTimer } from '../timer.jsx'
@@ -10,6 +10,7 @@ export const NAV = [
   { id: 'maquinas', label: 'Máquinas', icon: Server },
   { id: 'asignaturas', label: 'Asignaturas', icon: GraduationCap },
   { id: 'tareas', label: 'Tareas y exámenes', icon: ListTodo },
+  { id: 'calendario', label: 'Calendario', icon: CalendarDays },
   { id: 'apuntes', label: 'Apuntes', icon: NotebookPen },
   { id: 'estudio', label: 'Estudio', icon: Timer },
   { id: 'ajustes', label: 'Ajustes', icon: Settings },

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 
-export const PAGES = ['dashboard', 'maquinas', 'asignaturas', 'tareas', 'apuntes', 'estudio', 'ajustes']
+export const PAGES = ['dashboard', 'maquinas', 'asignaturas', 'tareas', 'calendario', 'apuntes', 'estudio', 'ajustes']
 
 const NavCtx = createContext(null)
 

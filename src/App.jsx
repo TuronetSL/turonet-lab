@@ -11,11 +11,12 @@ import Dashboard from './pages/Dashboard.jsx'
 import Machines from './pages/Machines.jsx'
 import Subjects from './pages/Subjects.jsx'
 import Tasks from './pages/Tasks.jsx'
+import Calendar from './pages/Calendar.jsx'
 import Notes from './pages/Notes.jsx'
 import Study from './pages/Study.jsx'
 import Settings from './pages/Settings.jsx'
 
-const PAGES = { dashboard: Dashboard, maquinas: Machines, asignaturas: Subjects, tareas: Tasks, apuntes: Notes, estudio: Study, ajustes: Settings }
+const PAGES = { dashboard: Dashboard, maquinas: Machines, asignaturas: Subjects, tareas: Tasks, calendario: Calendar, apuntes: Notes, estudio: Study, ajustes: Settings }
 
 function Shell() {
   const { page, params, key } = useNav()

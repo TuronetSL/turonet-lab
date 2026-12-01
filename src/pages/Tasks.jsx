@@ -11,7 +11,7 @@ import { getColor } from '../icons.js'
 
 const EMPTY = { title: '', subject_id: null, topic_id: null, type: 'practica', status: 'pendiente', priority: 'media', due_date: '', grade: '', vmid: '', notes: '' }
 
-function TaskForm({ open, onClose, task, defaults }) {
+export function TaskForm({ open, onClose, task, defaults }) {
   const { data, create, update, remove } = useData()
   const { vms } = useProxmox()
   const { vmMeta } = useLookups()
