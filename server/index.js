@@ -1,0 +1,166 @@
+import express from 'express'
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { hostname } from 'node:os'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import * as store from './db.js'
+import { createProxmox, POWER_ACTIONS } from './proxmox.js'
+
+const app = express()
+const pve = createProxmox()
+const PASSWORD = process.env.PANEL_PASSWORD || ''
+const sessions = new Set()
+
+// ——— The container this panel runs in can't be powered off from the panel ———
+// Detected by hostname (LXC hostname = its name in Proxmox) or set SELF_VMID in .env.
+const SELF_VMID = /^\d+$/.test(process.env.SELF_VMID || '') ? Number(process.env.SELF_VMID) : null
+const SELF_NAME = (process.env.SELF_NAME || hostname()).trim().toLowerCase()
+function isSelf(r) {
+  if (SELF_VMID !== null) return r.vmid === SELF_VMID
+  if (pve.mode === 'demo') return r.name === 'turonet-lab'
+  return r.type === 'lxc' && String(r.name || '').toLowerCase() === SELF_NAME
+}
+
+app.disable('x-powered-by')
+app.use(express.json({ limit: '10mb' }))
+
+// ——— Optional password (PANEL_PASSWORD in .env) ———
+const hash = (s) => createHash('sha256').update(s).digest()
+function getCookie(req, name) {
+  const m = (req.headers.cookie || '').match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))
+  return m ? decodeURIComponent(m[1]) : null
+}
+const isLogged = (req) => !PASSWORD || sessions.has(getCookie(req, 'tl_session'))
+
+app.get('/api/auth', (req, res) => res.json({ required: !!PASSWORD, logged: isLogged(req) }))
+
+app.post('/api/login', async (req, res) => {
+  const ok = PASSWORD && timingSafeEqual(hash(String(req.body?.password || '')), hash(PASSWORD))
+  if (!ok) {
+    await new Promise((r) => setTimeout(r, 600)) // slow down guessing
+    return res.status(401).json({ error: 'Contraseña incorrecta' })
+  }
+  const token = randomBytes(24).toString('hex')
+  sessions.add(token)
+  res.setHeader('Set-Cookie', `tl_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${60 * 60 * 24 * 30}`)
+  res.json({ ok: true })
+})
+
+app.post('/api/logout', (req, res) => {
+  sessions.delete(getCookie(req, 'tl_session'))
+  res.setHeader('Set-Cookie', 'tl_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
+  res.json({ ok: true })
+})
+
+app.use('/api', (req, res, next) => (isLogged(req) ? next() : res.status(401).json({ error: 'Inicia sesión' })))
+
+const wrap = (fn) => async (req, res) => {
+  try {
+    res.json(await fn(req, res))
+  } catch (e) {
+    res.status(e.status && e.status < 600 ? e.status : 500).json({ error: e.message || 'Error interno' })
+  }
+}
+
+// ——— Proxmox ———
+const validNode = (n) => /^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$/.test(n)
+function checkVmParams({ node, type, vmid }) {
+  if (!validNode(node) || !['qemu', 'lxc'].includes(type) || !/^\d{1,9}$/.test(vmid)) {
+    throw Object.assign(new Error('Parámetros no válidos'), { status: 400 })
+  }
+}
+
+app.get('/api/status', wrap(async () => {
+  try {
+    const v = await pve.version()
+    return { mode: pve.mode, url: pve.url, connected: true, version: v.version }
+  } catch (e) {
+    return { mode: pve.mode, url: pve.url, connected: false, error: e.message }
+  }
+}))
+app.get('/api/proxmox/nodes', wrap(() => pve.nodes()))
+app.get('/api/proxmox/resources', wrap(async () => (await pve.resources()).map((r) => ({ ...r, self: isSelf(r) }))))
+app.get('/api/proxmox/rrd/:node', wrap((req) => {
+  if (!validNode(req.params.node)) throw Object.assign(new Error('Nodo no válido'), { status: 400 })
+  const tf = ['hour', 'day', 'week'].includes(req.query.timeframe) ? req.query.timeframe : 'hour'
+  return pve.rrd(req.params.node, tf)
+}))
+app.get('/api/proxmox/ips/:node/:type/:vmid', wrap(async (req) => {
+  checkVmParams(req.params)
+  try {
+    return { ips: await pve.ips(req.params.node, req.params.type, req.params.vmid) }
+  } catch (e) {
+    // Most common cause: QEMU guest agent not installed in the VM
+    return { ips: [], error: e.message }
+  }
+}))
+app.post('/api/proxmox/power/:node/:type/:vmid/:action', wrap(async (req) => {
+  checkVmParams(req.params)
+  if (!POWER_ACTIONS.includes(req.params.action)) throw Object.assign(new Error('Acción no permitida'), { status: 400 })
+  const target = (await pve.resources()).find((r) => r.vmid === Number(req.params.vmid))
+  if (target && isSelf(target)) {
+    throw Object.assign(new Error('Este es el contenedor donde funciona el panel: apágalo o reinícialo desde la web de Proxmox.'), { status: 403 })
+  }
+  const task = await pve.power(req.params.node, req.params.type, req.params.vmid, req.params.action)
+  return { ok: true, task }
+}))
+
+// ——— Study data (SQLite) ———
+app.get('/api/all', wrap(() => store.snapshot()))
+app.get('/api/export', (req, res) => {
+  res.setHeader('Content-Disposition', `attachment; filename="turonet-lab-${new Date().toISOString().slice(0, 10)}.json"`)
+  res.json({ app: 'turonet-lab', version: 1, exportedAt: new Date().toISOString(), ...store.snapshot() })
+})
+app.post('/api/import', wrap((req) => {
+  if (req.body?.app !== 'turonet-lab' || !Array.isArray(req.body.subjects)) throw Object.assign(new Error('El archivo no es una copia de Turonet Lab'), { status: 400 })
+  store.restore(req.body)
+  return store.snapshot()
+}))
+app.post('/api/clear-examples', wrap(() => {
+  store.clearExamples()
+  return store.snapshot()
+}))
+app.put('/api/settings', wrap((req) => store.setSettings(req.body || {})))
+app.put('/api/vm_meta/:vmid', wrap((req) => {
+  if (!/^\d{1,9}$/.test(req.params.vmid)) throw Object.assign(new Error('VMID no válido'), { status: 400 })
+  return store.upsertVmMeta(Number(req.params.vmid), req.body || {})
+}))
+
+const table = (req) => {
+  if (!store.TABLES[req.params.table]) throw Object.assign(new Error('Tabla desconocida'), { status: 404 })
+  return req.params.table
+}
+const id = (req) => {
+  const n = Number(req.params.id)
+  if (!Number.isInteger(n)) throw Object.assign(new Error('ID no válido'), { status: 400 })
+  return n
+}
+app.get('/api/data/:table', wrap((req) => store.list(table(req))))
+app.post('/api/data/:table', wrap((req) => store.insert(table(req), req.body || {})))
+app.put('/api/data/:table/:id', wrap((req) => {
+  const row = store.update(table(req), id(req), req.body || {})
+  if (!row) throw Object.assign(new Error('No encontrado'), { status: 404 })
+  return row
+}))
+app.delete('/api/data/:table/:id', wrap((req) => {
+  if (!store.remove(table(req), id(req))) throw Object.assign(new Error('No encontrado'), { status: 404 })
+  return { ok: true }
+}))
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }))
+
+// ——— Serve the built web (npm run build) in production ———
+const dist = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist')
+if (existsSync(dist)) {
+  app.use(express.static(dist))
+  app.get(/^(?!\/api).*/, (req, res) => res.sendFile(join(dist, 'index.html')))
+}
+
+const HOST = process.env.HOST || '127.0.0.1'
+const PORT = Number(process.env.API_PORT) || 3001
+app.listen(PORT, HOST, () => {
+  console.log(`Turonet Lab escuchando en http://${HOST}:${PORT}`)
+  console.log(pve.mode === 'demo' ? '→ Modo DEMO (no hay token de Proxmox en .env)' : `→ Conectado a Proxmox en ${pve.url}`)
+  if (!PASSWORD) console.log('→ Sin contraseña (PANEL_PASSWORD vacío)')
+})

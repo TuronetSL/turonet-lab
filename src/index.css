@@ -1,0 +1,133 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
+}
+
+html, body, #root { min-height: 100%; }
+
+body {
+  margin: 0;
+  color: #0f172a;
+  background-color: #eceffa;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app-bg {
+  background:
+    radial-gradient(900px 600px at 0% 0%, rgba(199, 210, 254, 0.55), transparent 60%),
+    radial-gradient(800px 600px at 100% 0%, rgba(221, 214, 254, 0.5), transparent 60%),
+    radial-gradient(900px 700px at 60% 100%, rgba(186, 230, 253, 0.45), transparent 60%),
+    #eef0fb;
+}
+
+.glass {
+  background: rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow:
+    0 1px 2px rgba(30, 41, 99, 0.04),
+    0 10px 30px -14px rgba(30, 41, 99, 0.16);
+  border-radius: 1.25rem;
+}
+
+.glass-dark {
+  background: linear-gradient(160deg, #1e2a6e 0%, #141c4d 55%, #10173f 100%);
+  border: 1px solid rgba(129, 140, 248, 0.25);
+  box-shadow: 0 20px 40px -18px rgba(20, 28, 77, 0.6);
+  border-radius: 1.25rem;
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+.font-mono, code, pre { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* ————————————————————————————————————————————————
+   Modo oscuro
+   Tailwind v4 pinta con variables (--color-slate-900…). En .dark las
+   redefinimos: la escala de grises se invierte y los tonos claros
+   (indigo-50, emerald-100…) pasan a ser tintes oscuros.
+   ———————————————————————————————————————————————— */
+:root {
+  --chart-track: #eef2ff;
+  --chart-grid: #e2e8f0;
+}
+
+html.dark {
+  color-scheme: dark;
+  --chart-track: #252e57;
+  --chart-grid: #2a3358;
+
+  --color-slate-50: #171e3e;
+  --color-slate-100: #1e2649;
+  --color-slate-200: #2b345c;
+  --color-slate-300: #3d4773;
+  --color-slate-400: #6f7a9e;
+  --color-slate-500: #939dbd;
+  --color-slate-600: #b4bcd6;
+  --color-slate-700: #ccd3e6;
+  --color-slate-800: #dfe4f1;
+  --color-slate-900: #f0f3fa;
+
+  --color-indigo-50: rgb(99 102 241 / 0.16);
+  --color-indigo-100: rgb(99 102 241 / 0.28);
+  --color-violet-50: rgb(139 92 246 / 0.16);
+  --color-violet-100: rgb(139 92 246 / 0.28);
+  --color-emerald-50: rgb(16 185 129 / 0.14);
+  --color-emerald-100: rgb(16 185 129 / 0.26);
+  --color-amber-50: rgb(245 158 11 / 0.14);
+  --color-amber-100: rgb(245 158 11 / 0.26);
+  --color-rose-50: rgb(244 63 94 / 0.14);
+  --color-rose-100: rgb(244 63 94 / 0.26);
+  --color-sky-50: rgb(14 165 233 / 0.14);
+  --color-sky-100: rgb(14 165 233 / 0.26);
+}
+
+html.dark body { color: #f0f3fa; background-color: #0d1230; }
+
+html.dark .app-bg {
+  background:
+    radial-gradient(900px 600px at 0% 0%, rgba(79, 70, 229, 0.22), transparent 60%),
+    radial-gradient(800px 600px at 100% 0%, rgba(139, 92, 246, 0.16), transparent 60%),
+    radial-gradient(900px 700px at 60% 100%, rgba(14, 165, 233, 0.12), transparent 60%),
+    #0d1230;
+}
+
+html.dark .glass {
+  background: rgba(23, 30, 62, 0.72);
+  border-color: rgba(129, 140, 248, 0.14);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 10px 30px -14px rgba(0, 0, 0, 0.6);
+}
+
+/* Superficies blancas → azul noche (salvo dentro del sidebar y de las tarjetas oscuras) */
+html.dark :is(.bg-white, .bg-white\/55, .bg-white\/60, .bg-white\/70, .bg-white\/75, .bg-white\/80, .bg-white\/85, .bg-white\/95):not(:is(.sidebar, .glass-dark) *) {
+  background-color: rgba(30, 38, 73, 0.9);
+}
+html.dark :is(.hover\:bg-white:hover, .hover\:bg-white\/60:hover, .hover\:bg-white\/70:hover, .hover\:bg-white\/80:hover):not(:is(.sidebar, .glass-dark) *) {
+  background-color: rgba(43, 52, 92, 0.85);
+}
+html.dark :is(.ring-white, .border-white):not(:is(.sidebar, .glass-dark) *) {
+  --tw-ring-color: rgba(129, 140, 248, 0.12);
+  border-color: rgba(129, 140, 248, 0.14);
+}
+
+/* Elementos oscuros con texto blanco (chips activos, avisos, tooltips): que sigan contrastando */
+html.dark .bg-slate-900 { background-color: #4f46e5; }
+html.dark .hover\:bg-slate-800:hover { background-color: #6366f1; }
+
+/* Textos de color: versiones más claras para leerse sobre fondo oscuro */
+html.dark :is(.text-indigo-500, .text-indigo-600, .text-indigo-700, .hover\:text-indigo-600:hover):not(.glass-dark *) { color: #a5b4fc; }
+html.dark :is(.text-emerald-500, .text-emerald-600, .text-emerald-700) { color: #6ee7b7; }
+html.dark :is(.text-amber-600, .text-amber-700) { color: #fcd34d; }
+html.dark :is(.text-rose-500, .text-rose-600, .text-rose-700, .hover\:text-rose-600:hover) { color: #fda4af; }
+html.dark .text-violet-600 { color: #c4b5fd; }
+html.dark .text-indigo-50 { color: #e0e7ff; } /* texto de los bloques de código */
+html.dark .text-sky-600 { color: #7dd3fc; }
+
+/* Transición suave al cambiar de tema */
+html.theme-transition, html.theme-transition *, html.theme-transition *::before {
+  transition: background-color 0.35s ease, color 0.35s ease, border-color 0.35s ease, box-shadow 0.35s ease !important;
+}

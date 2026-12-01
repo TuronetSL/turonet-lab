@@ -1,0 +1,18 @@
+[Unit]
+Description=Turonet Lab (panel de estudio + Proxmox)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=turonet
+Group=turonet
+WorkingDirectory=/opt/turonet-lab
+ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning --env-file=/opt/turonet-lab/.env server/index.js
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

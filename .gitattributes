@@ -1,0 +1,6 @@
+# Mismos finales de línea (LF) en Windows y en Linux
+* text=auto eol=lf
+
+# Los scripts y servicios de Linux deben ser LF sí o sí
+*.sh text eol=lf
+*.service text eol=lf

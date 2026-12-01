@@ -1,0 +1,182 @@
+// Talks to the Proxmox VE API (https://pve.proxmox.com/pve-docs/api-viewer/) using an API token.
+// Without a token configured it falls back to a demo with simulated machines.
+import https from 'node:https'
+
+export const POWER_ACTIONS = ['start', 'shutdown', 'reboot', 'stop']
+
+export function createProxmox(env = process.env) {
+  const url = (env.PROXMOX_URL || '').trim().replace(/\/+$/, '')
+  const tokenId = (env.PROXMOX_TOKEN_ID || '').trim()
+  const secret = (env.PROXMOX_TOKEN_SECRET || '').trim()
+  if (!url || !tokenId || !secret) return createDemo()
+  return createReal({ url, tokenId, secret, insecure: env.PROXMOX_INSECURE !== 'false' })
+}
+
+function createReal({ url, tokenId, secret, insecure }) {
+  const agent = new https.Agent({ rejectUnauthorized: !insecure, keepAlive: true })
+
+  function call(method, path, form) {
+    return new Promise((resolve, reject) => {
+      const body = form ? new URLSearchParams(form).toString() : ''
+      const req = https.request(
+        new URL(`/api2/json${path}`, url),
+        {
+          method,
+          agent,
+          timeout: 8000,
+          headers: {
+            Authorization: `PVEAPIToken=${tokenId}=${secret}`,
+            ...(method !== 'GET' ? { 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) } : {}),
+          },
+        },
+        (res) => {
+          let raw = ''
+          res.on('data', (c) => (raw += c))
+          res.on('end', () => {
+            if (res.statusCode === 401) return reject(httpError(401, 'Proxmox rechaza el token (401). Revisa PROXMOX_TOKEN_ID y PROXMOX_TOKEN_SECRET.'))
+            if (res.statusCode === 403) return reject(httpError(403, 'El token no tiene permiso para esta acción (403). Revisa el rol asignado.'))
+            if (res.statusCode >= 400) return reject(httpError(res.statusCode, `Proxmox respondió ${res.statusCode}: ${res.statusMessage}`))
+            try {
+              resolve(JSON.parse(raw).data)
+            } catch {
+              reject(httpError(502, 'Respuesta no válida de Proxmox'))
+            }
+          })
+        },
+      )
+      req.on('timeout', () => req.destroy(httpError(504, 'Proxmox no responde (tiempo agotado). ¿La IP y el puerto son correctos?')))
+      req.on('error', (e) => reject(e.status ? e : httpError(502, `No se puede conectar con Proxmox: ${e.code || e.message}`)))
+      if (body) req.write(body)
+      req.end()
+    })
+  }
+
+  return {
+    mode: 'proxmox',
+    url,
+    async version() {
+      return call('GET', '/version')
+    },
+    async nodes() {
+      const list = await call('GET', '/nodes')
+      return list.map((n) => ({
+        node: n.node, status: n.status, cpu: n.cpu ?? 0, maxcpu: n.maxcpu ?? 0, mem: n.mem ?? 0, maxmem: n.maxmem ?? 0,
+        disk: n.disk ?? 0, maxdisk: n.maxdisk ?? 0, uptime: n.uptime ?? 0,
+      }))
+    },
+    async resources() {
+      const list = await call('GET', '/cluster/resources?type=vm')
+      return list.map((r) => ({
+        vmid: r.vmid, name: r.name, node: r.node, type: r.type, status: r.status, template: !!r.template,
+        cpu: r.cpu ?? 0, maxcpu: r.maxcpu ?? 0, mem: r.mem ?? 0, maxmem: r.maxmem ?? 0, disk: r.disk ?? 0, maxdisk: r.maxdisk ?? 0,
+        uptime: r.uptime ?? 0, tags: r.tags || '',
+      }))
+    },
+    async rrd(node, timeframe = 'hour') {
+      const list = await call('GET', `/nodes/${node}/rrddata?timeframe=${timeframe}&cf=AVERAGE`)
+      return list
+        .filter((p) => p.cpu !== undefined)
+        .map((p) => ({ time: p.time, cpu: p.cpu, mem: p.memtotal ? p.memused / p.memtotal : 0 }))
+    },
+    async ips(node, type, vmid) {
+      if (type === 'lxc') {
+        const ifaces = await call('GET', `/nodes/${node}/lxc/${vmid}/interfaces`)
+        return (ifaces || []).filter((i) => i.name !== 'lo' && i.inet).map((i) => i.inet.split('/')[0])
+      }
+      const res = await call('GET', `/nodes/${node}/qemu/${vmid}/agent/network-get-interfaces`)
+      return (res?.result || [])
+        .flatMap((i) => i['ip-addresses'] || [])
+        .filter((a) => a['ip-address-type'] === 'ipv4' && !a['ip-address'].startsWith('127.'))
+        .map((a) => a['ip-address'])
+    },
+    async power(node, type, vmid, action) {
+      return call('POST', `/nodes/${node}/${type}/${vmid}/status/${action}`, {})
+    },
+  }
+}
+
+function httpError(status, message) {
+  return Object.assign(new Error(message), { status })
+}
+
+// ——— Demo mode: a fake node "pve" with typical ASIR lab machines ———
+function createDemo() {
+  const GB = 1024 ** 3
+  const now = () => Math.floor(Date.now() / 1000)
+  const machines = [
+    { vmid: 100, name: 'debian-dns', type: 'qemu', maxcpu: 2, maxmem: 2 * GB, maxdisk: 20 * GB, on: true, ip: '192.168.1.100' },
+    { vmid: 101, name: 'win-server-2022', type: 'qemu', maxcpu: 4, maxmem: 8 * GB, maxdisk: 60 * GB, on: false, ip: '192.168.1.101' },
+    { vmid: 102, name: 'ubuntu-web', type: 'qemu', maxcpu: 2, maxmem: 4 * GB, maxdisk: 32 * GB, on: true, ip: '192.168.1.102' },
+    { vmid: 103, name: 'pfsense', type: 'qemu', maxcpu: 1, maxmem: 1 * GB, maxdisk: 16 * GB, on: true, ip: '192.168.1.1' },
+    { vmid: 104, name: 'win11-cliente', type: 'qemu', maxcpu: 2, maxmem: 4 * GB, maxdisk: 64 * GB, on: false, ip: '192.168.1.120' },
+    { vmid: 200, name: 'pihole', type: 'lxc', maxcpu: 1, maxmem: 512 * 1024 ** 2, maxdisk: 8 * GB, on: true, ip: '192.168.1.53' },
+    { vmid: 201, name: 'mariadb', type: 'lxc', maxcpu: 2, maxmem: 2 * GB, maxdisk: 16 * GB, on: true, ip: '192.168.1.60' },
+    { vmid: 202, name: 'turonet-lab', type: 'lxc', maxcpu: 1, maxmem: 1 * GB, maxdisk: 8 * GB, on: true, ip: '192.168.1.70' },
+    { vmid: 9000, name: 'debian-12-plantilla', type: 'qemu', maxcpu: 2, maxmem: 2 * GB, maxdisk: 20 * GB, on: false, template: true, ip: '' },
+  ].map((m, i) => ({ ...m, started: m.on ? now() - (3 + i * 7) * 3600 - i * 1234 : 0, cpu: 0.05 + (i % 3) * 0.04, memFrac: 0.35 + (i % 4) * 0.1, pending: null }))
+
+  const nodeStarted = now() - 12 * 86400 - 5 * 3600
+  const history = Array.from({ length: 70 }, (_, i) => ({ t: now() - (70 - i) * 60, cpu: 0.12 + Math.sin(i / 6) * 0.05 + Math.random() * 0.04 }))
+
+  const wiggle = (v, amt, min, max) => Math.min(max, Math.max(min, v + (Math.random() - 0.5) * amt))
+  function tick() {
+    for (const m of machines) {
+      if (m.status() === 'running') {
+        m.cpu = wiggle(m.cpu, 0.06, 0.01, m.name.startsWith('win') ? 0.6 : 0.35)
+        m.memFrac = wiggle(m.memFrac, 0.02, 0.2, 0.85)
+      }
+    }
+    const last = history[history.length - 1]
+    if (now() - last.t >= 60) {
+      history.push({ t: now(), cpu: totalCpu() })
+      history.shift()
+    }
+  }
+  for (const m of machines) m.status = () => (m.on ? 'running' : 'stopped')
+  const running = () => machines.filter((m) => m.on)
+  const totalCpu = () => Math.min(1, 0.04 + running().reduce((a, m) => a + (m.cpu * m.maxcpu) / 16, 0))
+
+  return {
+    mode: 'demo',
+    url: '',
+    async version() {
+      return { version: '9.0-demo', release: 'demo' }
+    },
+    async nodes() {
+      tick()
+      const usedMem = running().reduce((a, m) => a + m.maxmem * m.memFrac, 0) + 3.2 * GB
+      return [{ node: 'pve', status: 'online', cpu: totalCpu(), maxcpu: 16, mem: usedMem, maxmem: 64 * GB, disk: 148 * GB, maxdisk: 480 * GB, uptime: now() - nodeStarted }]
+    },
+    async resources() {
+      tick()
+      return machines.map((m) => ({
+        vmid: m.vmid, name: m.name, node: 'pve', type: m.type, status: m.status(), template: !!m.template,
+        cpu: m.on ? m.cpu : 0, maxcpu: m.maxcpu, mem: m.on ? m.maxmem * m.memFrac : 0, maxmem: m.maxmem,
+        disk: m.maxdisk * 0.4, maxdisk: m.maxdisk, uptime: m.on ? now() - m.started : 0, tags: '',
+      }))
+    },
+    async rrd() {
+      tick()
+      const memUsed = running().reduce((a, m) => a + m.maxmem * m.memFrac, 0) + 3.2 * GB
+      return history.map((h) => ({ time: h.t, cpu: h.cpu, mem: memUsed / (64 * GB) }))
+    },
+    async ips(_node, _type, vmid) {
+      const m = machines.find((x) => x.vmid === Number(vmid))
+      if (!m || !m.on) return []
+      if (m.type === 'qemu' && m.name.startsWith('win11')) throw httpError(500, 'QEMU guest agent is not running')
+      return m.ip ? [m.ip] : []
+    },
+    async power(_node, _type, vmid, action) {
+      const m = machines.find((x) => x.vmid === Number(vmid))
+      if (!m) throw httpError(404, 'Máquina no encontrada')
+      if (m.template) throw httpError(400, 'Una plantilla no se puede encender')
+      // Simulate the few seconds Proxmox takes to change state
+      setTimeout(() => {
+        if (action === 'start') { m.on = true; m.started = now() }
+        if (action === 'shutdown' || action === 'stop') m.on = false
+        if (action === 'reboot' && m.on) m.started = now()
+      }, action === 'stop' ? 600 : 2500)
+      return `UPID:pve:demo:${action}:${vmid}`
+    },
+  }
+}

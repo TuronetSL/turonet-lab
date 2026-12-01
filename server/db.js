@@ -1,0 +1,260 @@
+// SQLite database (built into Node 22.13+ as node:sqlite, so nothing to compile).
+import { DatabaseSync } from 'node:sqlite'
+import { mkdirSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+
+const DB_PATH = resolve(process.env.DB_PATH || 'data/turonet-lab.db')
+mkdirSync(dirname(DB_PATH), { recursive: true })
+
+export const db = new DatabaseSync(DB_PATH)
+db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;')
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS subjects (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT NOT NULL,
+  code        TEXT,
+  color       TEXT DEFAULT 'indigo',
+  icon        TEXT DEFAULT 'book',
+  teacher     TEXT,
+  created_at  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE IF NOT EXISTS topics (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  subject_id  INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+  name        TEXT NOT NULL,
+  position    INTEGER DEFAULT 0,
+  done        INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS tasks (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  subject_id  INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
+  topic_id    INTEGER REFERENCES topics(id) ON DELETE SET NULL,
+  title       TEXT NOT NULL,
+  type        TEXT DEFAULT 'practica',
+  status      TEXT DEFAULT 'pendiente',
+  priority    TEXT DEFAULT 'media',
+  due_date    TEXT,
+  grade       REAL,
+  vmid        INTEGER,
+  notes       TEXT,
+  created_at  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE IF NOT EXISTS notes (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  subject_id  INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
+  title       TEXT NOT NULL,
+  content     TEXT DEFAULT '',
+  tags        TEXT DEFAULT '',
+  vmid        INTEGER,
+  pinned      INTEGER DEFAULT 0,
+  created_at  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  subject_id  INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
+  started_at  TEXT NOT NULL,
+  minutes     INTEGER NOT NULL,
+  note        TEXT
+);
+CREATE TABLE IF NOT EXISTS vm_meta (
+  vmid        INTEGER PRIMARY KEY,
+  alias       TEXT,
+  purpose     TEXT,
+  subject_id  INTEGER REFERENCES subjects(id) ON DELETE SET NULL,
+  notes       TEXT,
+  favorite    INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT
+);
+`)
+
+/** Columns the API is allowed to write, per table. Anything else in a request is ignored. */
+export const TABLES = {
+  subjects: ['name', 'code', 'color', 'icon', 'teacher'],
+  topics: ['subject_id', 'name', 'position', 'done'],
+  tasks: ['subject_id', 'topic_id', 'title', 'type', 'status', 'priority', 'due_date', 'grade', 'vmid', 'notes'],
+  notes: ['subject_id', 'title', 'content', 'tags', 'vmid', 'pinned', 'updated_at'],
+  sessions: ['subject_id', 'started_at', 'minutes', 'note'],
+}
+
+const toSql = (v) => (typeof v === 'boolean' ? (v ? 1 : 0) : v === undefined || v === '' ? null : v)
+
+export function list(table) {
+  return db.prepare(`SELECT * FROM ${table} ORDER BY id DESC`).all()
+}
+
+export function get(table, id) {
+  return db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(id)
+}
+
+export function insert(table, body) {
+  const cols = TABLES[table].filter((c) => body[c] !== undefined)
+  if (!cols.length) throw Object.assign(new Error('Sin datos'), { status: 400 })
+  const sql = `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
+  const { lastInsertRowid } = db.prepare(sql).run(...cols.map((c) => toSql(body[c])))
+  return get(table, Number(lastInsertRowid))
+}
+
+export function update(table, id, body) {
+  const cols = TABLES[table].filter((c) => body[c] !== undefined)
+  if (table === 'notes' && !cols.includes('updated_at')) {
+    cols.push('updated_at')
+    body.updated_at = new Date().toISOString()
+  }
+  if (!cols.length) return get(table, id)
+  db.prepare(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...cols.map((c) => toSql(body[c])), id)
+  return get(table, id)
+}
+
+export function remove(table, id) {
+  return db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id).changes > 0
+}
+
+export function upsertVmMeta(vmid, body) {
+  const row = { alias: null, purpose: null, subject_id: null, notes: null, favorite: 0, ...db.prepare('SELECT * FROM vm_meta WHERE vmid = ?').get(vmid), ...body }
+  db.prepare(
+    `INSERT INTO vm_meta (vmid, alias, purpose, subject_id, notes, favorite) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(vmid) DO UPDATE SET alias = excluded.alias, purpose = excluded.purpose, subject_id = excluded.subject_id,
+     notes = excluded.notes, favorite = excluded.favorite`,
+  ).run(vmid, toSql(row.alias), toSql(row.purpose), toSql(row.subject_id), toSql(row.notes), toSql(row.favorite) ?? 0)
+  return db.prepare('SELECT * FROM vm_meta WHERE vmid = ?').get(vmid)
+}
+
+export const DEFAULT_SETTINGS = { userName: '', weeklyGoalHours: '10', pomodoroMinutes: '25', breakMinutes: '5' }
+
+export function getSettings() {
+  const out = { ...DEFAULT_SETTINGS }
+  for (const r of db.prepare('SELECT key, value FROM settings').all()) out[r.key] = r.value
+  return out
+}
+
+export function setSettings(patch) {
+  const stmt = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+  for (const [k, v] of Object.entries(patch)) if (k in DEFAULT_SETTINGS) stmt.run(k, String(v ?? ''))
+  return getSettings()
+}
+
+export function snapshot() {
+  return {
+    subjects: list('subjects'),
+    topics: db.prepare('SELECT * FROM topics ORDER BY subject_id, position, id').all(),
+    tasks: list('tasks'),
+    notes: list('notes'),
+    sessions: db.prepare('SELECT * FROM sessions ORDER BY started_at DESC').all(),
+    vm_meta: db.prepare('SELECT * FROM vm_meta').all(),
+    settings: getSettings(),
+  }
+}
+
+/** Replaces everything with an exported backup (inside a transaction). */
+export function restore(data) {
+  db.exec('BEGIN')
+  try {
+    for (const t of ['sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings']) db.exec(`DELETE FROM ${t}`)
+    const ins = (table, cols, rows) => {
+      const stmt = db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`)
+      for (const r of rows || []) stmt.run(...cols.map((c) => toSql(r[c])))
+    }
+    ins('subjects', ['id', ...TABLES.subjects, 'created_at'], data.subjects)
+    ins('topics', ['id', ...TABLES.topics], data.topics)
+    ins('tasks', ['id', ...TABLES.tasks, 'created_at'], data.tasks)
+    ins('notes', ['id', ...TABLES.notes, 'created_at'], data.notes)
+    ins('sessions', ['id', ...TABLES.sessions], data.sessions)
+    ins('vm_meta', ['vmid', 'alias', 'purpose', 'subject_id', 'notes', 'favorite'], data.vm_meta)
+    setSettings(data.settings || {})
+    db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('seeded', '1')").run()
+    db.exec('COMMIT')
+  } catch (e) {
+    db.exec('ROLLBACK')
+    throw e
+  }
+}
+
+/** Deletes the example tasks, notes and study sessions (keeps subjects and topics). */
+export function clearExamples() {
+  db.exec('DELETE FROM sessions; DELETE FROM notes; DELETE FROM tasks; DELETE FROM vm_meta;')
+}
+
+// ——— First run: 1º ASIR modules with their topics, plus a few examples ———
+const SEED = [
+  ['Implantación de Sistemas Operativos', 'ISO', 'indigo', 'monitor', ['Instalación de sistemas operativos', 'Usuarios, grupos y permisos', 'Sistemas de archivos', 'Procesos y servicios', 'Dominios y Active Directory', 'Scripts en Bash y PowerShell']],
+  ['Planificación y Administración de Redes', 'PAR', 'sky', 'network', ['Modelos OSI y TCP/IP', 'Direccionamiento IPv4 y subnetting', 'Cableado estructurado', 'Switching y VLANs', 'Enrutamiento', 'IPv6']],
+  ['Fundamentos de Hardware', 'FH', 'amber', 'cpu', ['Componentes del ordenador', 'Montaje y mantenimiento', 'Almacenamiento y RAID', 'Virtualización', 'Periféricos e impresoras']],
+  ['Gestión de Bases de Datos', 'GBD', 'emerald', 'database', ['Modelo entidad-relación', 'Modelo relacional y normalización', 'SQL: DDL', 'SQL: DML y consultas', 'Vistas, usuarios y permisos']],
+  ['Lenguajes de Marcas', 'LMSGI', 'rose', 'code', ['HTML y CSS', 'XML, DTD y XSD', 'XPath y XSLT', 'JSON']],
+]
+
+function seed() {
+  if (db.prepare("SELECT value FROM settings WHERE key = 'seeded'").get()) return
+  const day = 86400000
+  const iso = (offsetDays) => new Date(Date.now() + offsetDays * day).toISOString().slice(0, 10)
+  const subj = {}
+  const insS = db.prepare('INSERT INTO subjects (name, code, color, icon) VALUES (?, ?, ?, ?)')
+  const insT = db.prepare('INSERT INTO topics (subject_id, name, position, done) VALUES (?, ?, ?, ?)')
+  for (const [name, code, color, icon, topics] of SEED) {
+    const id = Number(insS.run(name, code, color, icon).lastInsertRowid)
+    subj[code] = id
+    topics.forEach((t, i) => insT.run(id, t, i, i < 2 ? 1 : 0))
+  }
+  const insTask = db.prepare('INSERT INTO tasks (subject_id, title, type, status, priority, due_date, grade, vmid, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  insTask.run(subj.PAR, 'Práctica: servidor DNS con BIND9', 'practica', 'en_curso', 'alta', iso(3), null, 100, 'Zona directa e inversa para turonet.local')
+  insTask.run(subj.ISO, 'Examen tema 3: sistemas de archivos', 'examen', 'pendiente', 'alta', iso(6), null, null, null)
+  insTask.run(subj.GBD, 'Ejercicios de normalización (1FN-3FN)', 'tarea', 'pendiente', 'media', iso(9), null, null, null)
+  insTask.run(subj.ISO, 'Script de copias de seguridad en Bash', 'practica', 'calificada', 'media', iso(-10), 8.5, 102, null)
+  insTask.run(subj.LMSGI, 'Validar XML con un XSD', 'tarea', 'entregada', 'baja', iso(-2), null, null, null)
+
+  const insN = db.prepare('INSERT INTO notes (subject_id, title, content, tags, vmid, pinned) VALUES (?, ?, ?, ?, ?, ?)')
+  insN.run(subj.PAR, 'Instalar BIND9 en Debian', [
+    '# Servidor DNS con BIND9',
+    '',
+    'Instalar el paquete:',
+    '',
+    '```bash',
+    'sudo apt update && sudo apt install bind9 bind9-utils',
+    '```',
+    '',
+    '## Archivos importantes',
+    '- `/etc/bind/named.conf.local` → declarar las zonas',
+    '- `/etc/bind/db.turonet.local` → zona directa',
+    '',
+    'Comprobar la configuración antes de reiniciar:',
+    '',
+    '```bash',
+    'sudo named-checkconf',
+    'sudo named-checkzone turonet.local /etc/bind/db.turonet.local',
+    'sudo systemctl restart bind9',
+    '```',
+  ].join('\n'), 'dns, debian, servicios', 100, 1)
+  insN.run(subj.FH, 'Crear un contenedor LXC en Proxmox', [
+    '# LXC en Proxmox',
+    '',
+    '1. Descargar plantilla: **local → CT Templates → Templates**',
+    '2. Botón **Create CT**, elegir la plantilla Debian',
+    '3. Red: `vmbr0`, IP estática o DHCP',
+    '',
+    'Desde la consola del nodo:',
+    '',
+    '```bash',
+    'pct list',
+    'pct start 200',
+    'pct enter 200',
+    '```',
+  ].join('\n'), 'proxmox, lxc, virtualización', null, 0)
+
+  const insSes = db.prepare('INSERT INTO sessions (subject_id, started_at, minutes, note) VALUES (?, ?, ?, ?)')
+  const codes = Object.keys(subj)
+  for (let d = 13; d >= 0; d--) {
+    if (d % 3 === 1) continue
+    const code = codes[(d * 7) % codes.length]
+    const start = new Date(Date.now() - d * day)
+    start.setHours(17 + (d % 3), 0, 0, 0)
+    if (start.getTime() > Date.now()) start.setTime(Date.now() - 2 * 3600000)
+    insSes.run(subj[code], start.toISOString(), [25, 50, 45, 30, 75][d % 5], null)
+  }
+  db.prepare("INSERT INTO settings (key, value) VALUES ('seeded', '1')").run()
+}
+seed()

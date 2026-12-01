@@ -1,0 +1,195 @@
+# Turonet Lab
+
+Panel personal para estudiar 1º de ASIR y controlar tu homelab de Proxmox desde el mismo sitio.
+
+- **Máquinas**: tus VMs y contenedores LXC en tiempo real (CPU, RAM, IP, tiempo encendidas) y botones para encender, apagar y reiniciar.
+- **Asignaturas**: módulos y temas, con tu progreso.
+- **Tareas y exámenes**: tablero con arrastrar y soltar. Cada práctica se puede vincular a la VM donde la haces.
+- **Apuntes**: procedimientos con comandos y bloques de código copiables.
+- **Estudio**: temporizador pomodoro y estadísticas de horas.
+
+```
+Navegador  ──►  Turonet Lab (Node + Express)  ──►  API de Proxmox (puerto 8006, con token)
+                        │
+                        └──►  SQLite (data/turonet-lab.db): asignaturas, tareas, apuntes, sesiones
+```
+
+El token de Proxmox solo lo conoce el servidor. El navegador nunca lo ve.
+
+---
+
+## 1. Arrancarlo en tu PC
+
+Necesitas **Node.js 22.13 o superior** (`node --version`).
+
+```bash
+npm install
+npm run dev
+```
+
+Abre **http://localhost:5174**. Sin configurar nada arranca en **modo demo**, con máquinas de ejemplo.
+
+---
+
+## 2. Conectar tu Proxmox
+
+### Crear el token
+
+Entra en tu Proxmox → nodo → **Shell** y ejecuta:
+
+```bash
+# Rol con lo justo: ver máquinas y nodo, y encender/apagar
+pveum role add TuronetLab -privs "VM.Audit VM.PowerMgmt Sys.Audit Datastore.Audit"
+
+# Usuario propio para el panel (no uses root)
+pveum user add turonetlab@pve --comment "Panel Turonet Lab"
+pveum acl modify / -user turonetlab@pve -role TuronetLab
+
+# Token con permisos separados y su propio permiso
+pveum user token add turonetlab@pve panel --privsep 1
+pveum acl modify / -token 'turonetlab@pve!panel' -role TuronetLab
+```
+
+El comando `token add` muestra un **value** (el secreto). **Solo se ve una vez**: cópialo.
+
+> Si solo quieres **ver** las máquinas, sin poder apagarlas, quita `VM.PowerMgmt` del rol.
+
+### Ver la IP de las VMs (opcional)
+
+Las IPs de los **contenedores LXC** salen solas. Para las **VMs** hace falta el agente de QEMU:
+
+1. Dentro de la VM: `sudo apt install qemu-guest-agent && sudo systemctl enable --now qemu-guest-agent`
+2. En Proxmox: VM → **Options** → **QEMU Guest Agent** → activar, y apagar y encender la VM.
+3. Dale al rol el permiso para leer el agente:
+   - Proxmox VE 8: `pveum role modify TuronetLab -privs "VM.Audit VM.PowerMgmt Sys.Audit Datastore.Audit VM.Monitor"`
+   - Proxmox VE 9: `pveum role modify TuronetLab -privs "VM.Audit VM.PowerMgmt Sys.Audit Datastore.Audit VM.GuestAgent.Audit"`
+
+### Configurar el panel
+
+Copia `.env.example` como `.env` y rellena:
+
+```ini
+PROXMOX_URL=https://192.168.1.10:8006
+PROXMOX_TOKEN_ID=turonetlab@pve!panel
+PROXMOX_TOKEN_SECRET=el-value-que-copiaste
+PROXMOX_INSECURE=true
+```
+
+Reinicia (`Ctrl+C` y `npm run dev`). En **Ajustes** pulsa **Probar**: debe salir "Conectado".
+
+| Mensaje | Qué revisar |
+|---|---|
+| 401 | `PROXMOX_TOKEN_ID` o `PROXMOX_TOKEN_SECRET` mal copiados |
+| 403 | Al token le falta algún permiso (comandos `acl modify` de arriba) |
+| Tiempo agotado / ECONNREFUSED | IP o puerto de `PROXMOX_URL`, o un firewall en medio |
+
+---
+
+## 3. Desplegarlo en un contenedor LXC de tu Proxmox
+
+Así está siempre encendido y accesible desde cualquier equipo de tu red, o desde fuera a través de tu VPN.
+
+### 3.1 Crear el contenedor
+
+1. Plantilla: nodo → **local** → **Plantillas CT** → **Plantillas** → `debian-12-standard` → Descargar.
+2. Botón **Crear CT**:
+   - **General**: un ID libre (por ejemplo `103`), hostname `turonet-lab`, contraseña de root, **Contenedor sin privilegios** marcado.
+   - **Plantilla**: `debian-12-standard`.
+   - **Discos**: 4 GB · **CPU**: 1 núcleo · **Memoria**: 512 MB (swap 512).
+   - **Red**: `vmbr0`, IPv4 **estática**, por ejemplo `192.168.1.70/24`, con tu puerta de enlace (la del nodo: Sistema → Red).
+   - Confirma y arráncalo.
+3. En el contenedor → **Opciones** → **Iniciar al arrancar** = Sí, para que vuelva solo tras reiniciar el Proxmox.
+
+Antes de usar una IP, comprueba que nadie la tiene (desde tu PC: `ping 192.168.1.70` no debe responder).
+
+### 3.2 Llevar el proyecto al contenedor
+
+**En tu PC** (PowerShell, dentro de la carpeta que contiene `turonet-lab`), empaqueta sin `node_modules`, sin datos y sin tu `.env`:
+
+```powershell
+tar -czf turonet-lab.tar.gz --exclude=node_modules --exclude=data --exclude=.env --exclude=dist --exclude=.claude turonet-lab
+scp turonet-lab.tar.gz root@IP-DE-TU-PROXMOX:/root/
+```
+
+**En la Shell del nodo Proxmox**, mételo en el contenedor con `pct push` y descomprímelo:
+
+```bash
+pct push 103 /root/turonet-lab.tar.gz /opt/turonet-lab.tar.gz
+pct exec 103 -- tar -xzf /opt/turonet-lab.tar.gz -C /opt
+```
+
+### 3.3 Instalar
+
+**Dentro del contenedor** (su **Consola**, o `pct enter 103` desde el nodo):
+
+```bash
+bash /opt/turonet-lab/deploy/install.sh
+```
+
+El script instala Node.js 22, crea un usuario de sistema `turonet` (el servicio no corre como root), instala dependencias, compila la web y registra el servicio systemd `turonet-lab`.
+
+La primera vez te pedirá rellenar la configuración:
+
+```bash
+nano /opt/turonet-lab/.env
+```
+
+- `PROXMOX_URL`, `PROXMOX_TOKEN_ID` y `PROXMOX_TOKEN_SECRET`: los mismos que en tu PC.
+- `HOST=0.0.0.0`: ya viene puesto, para que se pueda entrar desde la red.
+- `PANEL_PASSWORD`: **obligatoria aquí**, porque el panel puede apagar máquinas.
+
+```bash
+systemctl start turonet-lab
+systemctl status turonet-lab
+```
+
+Abre **http://192.168.1.70:3001** (la IP de tu contenedor).
+
+### 3.4 Pasar tus datos del PC al contenedor
+
+En el panel de tu PC: **Ajustes → Exportar copia de seguridad**. En el panel del contenedor: **Ajustes → Importar copia**.
+
+### 3.5 Comandos útiles
+
+```bash
+systemctl status turonet-lab          # ¿está funcionando?
+journalctl -u turonet-lab -f          # ver los logs en directo
+systemctl restart turonet-lab         # reiniciar (por ejemplo, tras cambiar .env)
+```
+
+### 3.6 Actualizar a una versión nueva
+
+Repite el paso 3.2 (empaquetar, `scp`, `pct push`, `tar`) y vuelve a ejecutar `bash /opt/turonet-lab/deploy/install.sh`. Tu `.env` y tus datos (`data/`) se conservan.
+
+> Para practicar más: pon Nginx delante con HTTPS, crea un registro DNS `lab.turonet.local`, o limita con el cortafuegos de Proxmox el puerto 3001 a tu red local y a la de WireGuard.
+
+---
+
+## Seguridad
+
+- **No lo abras a Internet** (sin redirigir puertos en el router). Si quieres entrar desde fuera, usa una VPN como WireGuard o Tailscale.
+- `HOST=127.0.0.1` (por defecto) = solo accesible desde el propio equipo. `HOST=0.0.0.0` = desde toda tu red.
+- El token tiene solo los permisos del rol `TuronetLab`, nunca los de root.
+- El panel **no deja apagar ni reiniciar el contenedor donde se ejecuta**, para que no te quedes sin él. Lo detecta por el hostname; si lo cambiaste, pon `SELF_VMID=<id>` en `.env`.
+- `.env` y `data/` están en `.gitignore`: no los subas a GitHub.
+
+## Copias de seguridad
+
+- Desde el panel: **Ajustes → Exportar copia de seguridad** (descarga un `.json`).
+- O copia el archivo `data/turonet-lab.db` (mejor con el servicio parado).
+
+## Estructura
+
+```
+server/
+  index.js     API REST (Express): rutas, contraseña, sirve la web compilada
+  db.js        Esquema SQLite, consultas y datos iniciales de 1º ASIR
+  proxmox.js   Cliente de la API de Proxmox + modo demo
+src/
+  data.jsx     Llamadas a la API y estado compartido
+  pages/       Dashboard, Máquinas, Asignaturas, Tareas, Apuntes, Estudio, Ajustes
+  components/  Componentes reutilizables (tarjetas, modales, gráficos…)
+```
+
+Tablas: `subjects` → `topics` (1:N, borrado en cascada) · `tasks` (FK a subjects, topics y VMID) · `notes` · `sessions` · `vm_meta` (tus notas por VMID) · `settings` (clave/valor).
+Ábrelas con `sqlite3 data/turonet-lab.db` o con DB Browser for SQLite: buen material para Gestión de Bases de Datos.
