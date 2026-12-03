@@ -5,7 +5,7 @@ import { CalendarDays, GraduationCap, LayoutGrid, ListTodo, MoreHorizontal, Note
 import { useNav } from '../nav.jsx'
 import { daysUntil, isOpen, useData } from '../data.jsx'
 import { useTimer } from '../timer.jsx'
-import { TOOLS } from '../tools.js'
+import { toolsByGroup } from '../tools.js'
 
 const MAIN = [
   { id: 'dashboard', label: 'Inicio', icon: LayoutGrid },
@@ -92,15 +92,22 @@ export default function BottomNav() {
                   ))}
                 </div>
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Herramientas</p>
-                <div className="space-y-1">
-                  {TOOLS.map(({ id, label, description, icon: Icon }) => (
-                    <button key={id} onClick={() => go(id)} className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left ${page === id ? 'bg-indigo-50' : 'active:bg-slate-100'}`}>
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-500"><Icon size={17} /></span>
-                      <span className="min-w-0">
-                        <span className="block text-[13px] font-semibold text-slate-800">{label}</span>
-                        <span className="block truncate text-[11px] text-slate-500">{description}</span>
-                      </span>
-                    </button>
+                <div className="space-y-3">
+                  {toolsByGroup().map((g) => (
+                    <div key={g.id}>
+                      <p className="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-400">{g.label}</p>
+                      <div className="space-y-1">
+                        {g.tools.map(({ id, label, description, icon: Icon }) => (
+                          <button key={id} onClick={() => go(id)} className={`flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left ${page === id ? 'bg-indigo-50' : 'active:bg-slate-100'}`}>
+                            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${page === id ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-500'}`}><Icon size={17} /></span>
+                            <span className="min-w-0">
+                              <span className="block text-[13px] font-semibold text-slate-800">{label}</span>
+                              <span className="block truncate text-[11px] text-slate-500">{description}</span>
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   ))}
                 </div>
               </motion.div>

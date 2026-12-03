@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CalendarDays, ChevronRight, FlaskConical, GraduationCap, LayoutGrid, ListTodo, NotebookPen, Server, Settings, Timer, Wrench } from 'lucide-react'
+import { CalendarDays, FlaskConical, GraduationCap, LayoutGrid, ListTodo, NotebookPen, Server, Settings, Timer, Wrench } from 'lucide-react'
 import { useNav } from '../nav.jsx'
 import { daysUntil, isOpen, useData, useProxmox } from '../data.jsx'
 import { useTimer } from '../timer.jsx'
-import { TOOLS, TOOL_IDS } from '../tools.js'
+import { TOOLS, TOOL_IDS, toolsByGroup } from '../tools.js'
 
 export const NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
@@ -98,10 +98,12 @@ function NavButton({ item, active, onClick, badge, dot, tooltip = true, buttonRe
 function ToolsMenu() {
   const { page, navigate } = useNav()
   const [open, setOpen] = useState(false)
+  const [top, setTop] = useState(null)
   const btnRef = useRef(null)
   const menuRef = useRef(null)
   const pos = useAnchor(btnRef, open)
   const active = TOOL_IDS.includes(page)
+  const groups = toolsByGroup()
 
   useEffect(() => {
     if (!open) return
@@ -116,6 +118,13 @@ function ToolsMenu() {
       window.removeEventListener('keydown', onKey)
     }
   }, [open])
+
+  // Keep the whole panel on screen: start next to the button, but move up if it would go past the bottom
+  useLayoutEffect(() => {
+    if (!open || !pos || !menuRef.current) return setTop(null)
+    const h = menuRef.current.offsetHeight
+    setTop(Math.max(12, Math.min(pos.top - 60, window.innerHeight - h - 12)))
+  }, [open, pos])
 
   return (
     <>
@@ -132,41 +141,49 @@ function ToolsMenu() {
           {open && pos && (
             <motion.div
               ref={menuRef}
-              initial={{ opacity: 0, x: -8, scale: 0.97 }}
+              initial={{ opacity: 0, x: -8, scale: 0.98 }}
               animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: -8, scale: 0.97 }}
+              exit={{ opacity: 0, x: -8, scale: 0.98 }}
               transition={{ duration: 0.16 }}
-              style={{ top: Math.max(12, pos.top - 40), left: pos.left }}
-              className="fixed z-[150] w-80 origin-left rounded-2xl border border-white bg-white/95 p-2 shadow-2xl backdrop-blur-xl"
+              style={{ top: top ?? 12, left: pos.left, visibility: top === null ? 'hidden' : 'visible', width: `min(600px, calc(100vw - ${pos.left + 16}px))` }}
+              className="fixed z-[150] max-h-[calc(100vh-24px)] origin-left overflow-y-auto overscroll-contain rounded-2xl border border-white bg-white/95 p-3 shadow-2xl backdrop-blur-xl"
               role="menu"
             >
-              <p className="flex items-center gap-2 px-3 pb-2 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              <p className="flex items-center gap-2 px-2 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                 <Wrench size={12} /> Herramientas
               </p>
-              {TOOLS.map((t) => {
-                const Icon = t.icon
-                const current = page === t.id
-                return (
-                  <button
-                    key={t.id}
-                    role="menuitem"
-                    onClick={() => {
-                      navigate(t.id)
-                      setOpen(false)
-                    }}
-                    className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${current ? 'bg-indigo-50' : 'hover:bg-indigo-50'}`}
-                  >
-                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${current ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-500 group-hover:bg-indigo-100'}`}>
-                      <Icon size={17} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[13px] font-semibold text-slate-800">{t.label}</span>
-                      <span className="block text-[11px] leading-snug text-slate-500">{t.description}</span>
-                    </span>
-                    <ChevronRight size={14} className="shrink-0 text-slate-300 group-hover:text-indigo-400" />
-                  </button>
-                )
-              })}
+              <div className="space-y-3">
+                {groups.map((g) => (
+                  <div key={g.id}>
+                    <p className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-indigo-400">{g.label}</p>
+                    <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                      {g.tools.map((t) => {
+                        const Icon = t.icon
+                        const current = page === t.id
+                        return (
+                          <button
+                            key={t.id}
+                            role="menuitem"
+                            onClick={() => {
+                              navigate(t.id)
+                              setOpen(false)
+                            }}
+                            className={`group flex items-start gap-3 rounded-xl px-2.5 py-2 text-left transition ${current ? 'bg-indigo-50' : 'hover:bg-indigo-50'}`}
+                          >
+                            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${current ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-500 group-hover:bg-indigo-100'}`}>
+                              <Icon size={17} />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13px] font-semibold text-slate-800">{t.label}</span>
+                              <span className="line-clamp-2 block text-[11px] leading-snug text-slate-500">{t.description}</span>
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
             </motion.div>
           )}
         </AnimatePresence>,
