@@ -187,7 +187,7 @@ export default function Sidebar() {
   const main = NAV.filter((n) => n.id !== 'ajustes')
 
   return (
-    <aside className="sidebar no-scrollbar sticky top-4 z-40 flex h-[calc(100vh-2rem)] w-[68px] shrink-0 flex-col items-center overflow-y-auto rounded-[28px] bg-gradient-to-b from-[#24307a] via-[#1b2560] to-[#141b4a] py-5 shadow-[0_20px_40px_-20px_rgba(20,27,74,0.8)]">
+    <aside className="sidebar no-scrollbar sticky top-4 z-40 hidden h-[calc(100vh-2rem)] md:flex w-[68px] shrink-0 flex-col items-center overflow-y-auto rounded-[28px] bg-gradient-to-b from-[#24307a] via-[#1b2560] to-[#141b4a] py-5 shadow-[0_20px_40px_-20px_rgba(20,27,74,0.8)]">
       <motion.button
         onClick={() => navigate('dashboard')}
         whileHover={{ rotate: 15, scale: 1.05 }}

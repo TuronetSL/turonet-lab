@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, CheckCircle2, Database, Download, Eraser, FlaskConical, GraduationCap, Loader2, RefreshCw, Save, Send, Server, Upload, User, XCircle } from 'lucide-react'
+import { Bot, CheckCircle2, ExternalLink, ShieldCheck, Smartphone, Database, Download, Eraser, FlaskConical, GraduationCap, Loader2, RefreshCw, Save, Send, Server, Upload, User, XCircle } from 'lucide-react'
 import { GlassCard, PageTitle } from '../components/ui.jsx'
 import { Button, Field, Input, Toggle, useConfirm, useToast } from '../components/kit.jsx'
 import { SubjectSelect } from '../components/common.jsx'
@@ -249,6 +249,128 @@ function MoodleSection() {
   )
 }
 
+function MobileAppSection() {
+  const toast = useToast()
+  const [info, setInfo] = useState(undefined)
+  const [canInstall, setCanInstall] = useState(!!window.__installPrompt)
+  const [os, setOs] = useState(/iphone|ipad|ipod/i.test(navigator.userAgent) ? 'ios' : 'android')
+  const secure = window.isSecureContext && location.protocol === 'https:'
+  const installed = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone
+
+  useEffect(() => {
+    fetch('/api/auth', { credentials: 'same-origin' })
+      .then((r) => r.json())
+      .then((r) => setInfo(r.https || null))
+      .catch(() => setInfo(null))
+    const on = () => setCanInstall(true)
+    window.addEventListener('installable', on)
+    return () => window.removeEventListener('installable', on)
+  }, [])
+
+  const httpsUrl = info ? `https://${location.hostname}:${info.port}` : ''
+  const install = async () => {
+    const p = window.__installPrompt
+    if (!p) return
+    p.prompt()
+    const { outcome } = await p.userChoice
+    window.__installPrompt = null
+    setCanInstall(false)
+    if (outcome === 'accepted') toast('Turonet Lab instalada')
+  }
+
+  const Step = ({ n, children }) => (
+    <li className="flex gap-2.5">
+      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[10px] font-bold text-indigo-600">{n}</span>
+      <span className="min-w-0">{children}</span>
+    </li>
+  )
+
+  return (
+    <Section icon={Smartphone} title="App móvil" text="Instala el panel en el móvil con su icono y a pantalla completa (con WireGuard, también fuera de casa)" delay={0.3}>
+      {info === undefined ? (
+        <p className="text-[12px] text-slate-500">Cargando…</p>
+      ) : installed ? (
+        <p className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-[12px] font-medium text-emerald-700">
+          <CheckCircle2 size={15} /> Estás usando la app instalada.
+        </p>
+      ) : secure ? (
+        <div className="space-y-3 text-[12px] text-slate-600">
+          <p className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 font-medium text-emerald-700">
+            <ShieldCheck size={15} /> Conexión segura (HTTPS): ya puedes instalarla.
+          </p>
+          {canInstall ? (
+            <Button variant="primary" icon={Download} onClick={install}>Instalar Turonet Lab</Button>
+          ) : (
+            <ul className="space-y-2">
+              <Step n="1">
+                {os === 'ios' ? <>En Safari pulsa <b>Compartir</b> (el cuadrado con la flecha).</> : <>Abre el menú <b>⋮</b> de Chrome.</>}
+              </Step>
+              <Step n="2">
+                Elige <b>{os === 'ios' ? 'Añadir a pantalla de inicio' : 'Instalar aplicación'}</b> y confirma.
+              </Step>
+            </ul>
+          )}
+        </div>
+      ) : !info ? (
+        <div className="space-y-2 text-[12px] text-slate-600">
+          <p>El móvil solo instala webs como app si van por <b>HTTPS</b>. Crea el certificado en el contenedor (una vez):</p>
+          <Code>bash /opt/turonet-lab/deploy/make-cert.sh{'\n'}systemctl restart turonet-lab</Code>
+        </div>
+      ) : (
+        <div className="space-y-4 text-[12px] text-slate-600">
+          <div className="flex gap-1 rounded-xl bg-slate-100/80 p-1">
+            {[
+              ['android', 'Android'],
+              ['ios', 'iPhone / iPad'],
+            ].map(([id, label]) => (
+              <button key={id} onClick={() => setOs(id)} className={`flex-1 rounded-lg py-1.5 text-[12px] font-semibold transition ${os === id ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-500'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <p>Hazlo <b>desde el móvil</b>. El panel usa un certificado de tu propia autoridad (“Turonet Lab CA”), así que primero el móvil tiene que confiar en ella:</p>
+          <ol className="space-y-2.5">
+            <Step n="1">
+              Descarga el certificado:{' '}
+              <a href="/turonet-ca.crt" className="font-semibold text-indigo-600 underline underline-offset-2">turonet-lab-ca.crt</a>
+            </Step>
+            {os === 'android' ? (
+              <Step n="2">
+                <b>Ajustes → Seguridad → Más ajustes de seguridad → Instalar desde almacenamiento → Certificado de CA</b> y elige el archivo
+                (el nombre exacto del menú cambia según la marca; busca “certificado” en Ajustes).
+              </Step>
+            ) : (
+              <>
+                <Step n="2">Ábrelo en Safari y pulsa <b>Permitir</b>. Luego <b>Ajustes → Perfil descargado → Instalar</b>.</Step>
+                <Step n="3">
+                  <b>Ajustes → General → Información → Ajustes de confianza de certificados</b> y activa <b>Turonet Lab CA</b>.
+                </Step>
+              </>
+            )}
+            <Step n={os === 'android' ? '3' : '4'}>
+              Abre la versión segura:{' '}
+              <a href={httpsUrl} className="inline-flex items-center gap-1 break-all font-mono font-semibold text-indigo-600 underline underline-offset-2">
+                {httpsUrl} <ExternalLink size={11} />
+              </a>
+            </Step>
+            <Step n={os === 'android' ? '4' : '5'}>
+              {os === 'ios' ? (
+                <>En Safari: <b>Compartir → Añadir a pantalla de inicio</b>.</>
+              ) : (
+                <>En Chrome: menú <b>⋮ → Instalar aplicación</b> (o el aviso que aparece abajo).</>
+              )}
+            </Step>
+          </ol>
+          <p className="text-[11px] text-slate-400">
+            Fuera de casa: conéctate a tu WireGuard y abre la app normalmente. Si accedes por otra IP o nombre, añádelos al certificado con{' '}
+            <span className="font-mono">make-cert.sh &lt;ip&gt;</span> (la CA no cambia, no hay que reinstalarla).
+          </p>
+        </div>
+      )}
+    </Section>
+  )
+}
+
 function Section({ icon: Icon, title, text, children, delay }) {
   return (
     <GlassCard delay={delay} hover={false} className="p-6">
@@ -385,6 +507,7 @@ pveum acl modify / -token 'turonetlab@pve!panel' -role TuronetLab`}</Code>
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         <TelegramSection />
         <MoodleSection />
+        <MobileAppSection />
       </div>
     </div>
   )

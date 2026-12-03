@@ -7,6 +7,8 @@ Panel personal para estudiar 1º de ASIR y controlar tu homelab de Proxmox desde
 - **Tareas y exámenes**: tablero con arrastrar y soltar. Cada práctica se puede vincular a la VM donde la haces.
 - **Apuntes**: procedimientos con comandos y bloques de código copiables.
 - **Estudio**: temporizador pomodoro y estadísticas de horas.
+- **Herramientas**: calculadora de subredes, conversor, diagnóstico de red (ping, puertos, DNS, traceroute desde el servidor), chuletas de comandos (Linux, PowerShell, Cisco IOS y las tuyas) y Wake-on-LAN.
+- **App móvil**: se instala en el móvil como una app (PWA), con barra de navegación inferior.
 
 ```
 Navegador  ──►  Turonet Lab (Node + Express)  ──►  API de Proxmox (puerto 8006, con token)
@@ -238,13 +240,34 @@ El bot solo responde al chat vinculado con el código de 6 cifras (válido 10 mi
 
 En **Máquinas → (una máquina) → Snapshots** puedes crear un punto de restauración antes de una práctica, volver a él si rompes algo, o borrarlo. En las VMs encendidas puedes guardar también la RAM. Necesita los permisos `VM.Snapshot` y `VM.Snapshot.Rollback` (ver sección 2) y un almacenamiento que admita snapshots (`local-lvm` thin, ZFS, Ceph…; el LVM normal no). El contenedor del propio panel no se puede restaurar desde el panel: hazlo desde la web de Proxmox.
 
+## 7. Herramientas de red y Wake-on-LAN
+
+- **Diagnóstico de red**: el ping, el escaneo de puertos, las consultas DNS y el traceroute se lanzan **desde el servidor** (el contenedor), no desde tu navegador. `install.sh` instala `ping` y `traceroute` y permite el ping al usuario del servicio. Úsalo solo con equipos de tu red.
+- **Wake-on-LAN**: guarda tus equipos (nombre, MAC, broadcast) y enciéndelos con un clic. El equipo debe tener WoL activado en la BIOS y en la tarjeta de red, y estar en la misma red que el contenedor (o indica el broadcast de su red).
+
+## 8. App en el móvil (PWA + HTTPS)
+
+Los móviles solo instalan una web como app si va por **HTTPS**. `install.sh` crea la primera vez tu propia autoridad de certificados (`certs/ca.crt`) y un certificado para el panel, y lo activa en el puerto **3443** (el 3001 por HTTP sigue funcionando).
+
+1. En el móvil abre `http://<ip-del-contenedor>:3001` → **Ajustes → App móvil** y sigue los pasos: descarga el certificado de la CA, instálalo (en iPhone, además, activa la confianza total) y abre `https://<ip>:3443`.
+2. Chrome: **⋮ → Instalar aplicación** · Safari: **Compartir → Añadir a pantalla de inicio**.
+
+Para acceder por otra IP o nombre (p. ej. la IP de WireGuard), regenera el certificado añadiéndolos (la CA no cambia, no hay que reinstalarla en el móvil):
+
+```bash
+bash /opt/turonet-lab/deploy/make-cert.sh 10.8.0.5 lab.lan
+systemctl restart turonet-lab
+```
+
+La clave de la CA (`certs/ca.key`) se queda en el contenedor y no se sube a GitHub. Quien la tuviera podría crear certificados en los que confiaría tu móvil: no la copies a ningún sitio.
+
 ## Seguridad
 
 - **No lo abras a Internet** (sin redirigir puertos en el router). Si quieres entrar desde fuera, usa una VPN como WireGuard o Tailscale.
 - `HOST=127.0.0.1` (por defecto) = solo accesible desde el propio equipo. `HOST=0.0.0.0` = desde toda tu red.
 - El token tiene solo los permisos del rol `TuronetLab`, nunca los de root.
 - El panel **no deja apagar ni reiniciar el contenedor donde se ejecuta**, para que no te quedes sin él. Lo detecta por el hostname; si lo cambiaste, pon `SELF_VMID=<id>` en `.env`.
-- `.env` y `data/` están en `.gitignore`: no los subas a GitHub.
+- `.env`, `data/` y `certs/` están en `.gitignore`: no los subas a GitHub.
 
 ## Copias de seguridad
 
@@ -258,11 +281,12 @@ server/
   index.js     API REST (Express): rutas, contraseña, sirve la web compilada
   db.js        Esquema SQLite, consultas y datos iniciales de 1º ASIR
   proxmox.js   Cliente de la API de Proxmox + modo demo
+  nettools.js  Ping, puertos, DNS, traceroute y Wake-on-LAN
 src/
   data.jsx     Llamadas a la API y estado compartido
   pages/       Dashboard, Máquinas, Asignaturas, Tareas, Apuntes, Estudio, Ajustes
   components/  Componentes reutilizables (tarjetas, modales, gráficos…)
 ```
 
-Tablas: `subjects` → `topics` (1:N, borrado en cascada) · `tasks` (FK a subjects, topics y VMID) · `notes` · `sessions` · `vm_meta` (tus notas por VMID) · `settings` (clave/valor).
+Tablas: `subjects` → `topics` (1:N, borrado en cascada) · `tasks` (FK a subjects, topics y VMID) · `notes` · `sessions` · `vm_meta` (tus notas por VMID) · `snippets` (tus comandos) · `wol_devices` · `settings` (clave/valor).
 Ábrelas con `sqlite3 data/turonet-lab.db` o con DB Browser for SQLite: buen material para Gestión de Bases de Datos.

@@ -207,7 +207,7 @@ export function ToastProvider({ children }) {
     <ToastCtx.Provider value={toast}>
       {children}
       {createPortal(
-        <div className="pointer-events-none fixed bottom-5 left-1/2 z-[200] flex -translate-x-1/2 flex-col items-center gap-2">
+        <div className="pointer-events-none fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-1/2 z-[200] flex w-max max-w-[92vw] -translate-x-1/2 flex-col items-center gap-2 md:bottom-5">
           <AnimatePresence>
             {toasts.map((t) => {
               const Icon = icons[t.type]

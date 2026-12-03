@@ -70,6 +70,22 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT
 );
+CREATE TABLE IF NOT EXISTS snippets (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  category    TEXT DEFAULT 'linux',
+  title       TEXT NOT NULL,
+  command     TEXT NOT NULL,
+  description TEXT,
+  created_at  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE TABLE IF NOT EXISTS wol_devices (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  name        TEXT NOT NULL,
+  mac         TEXT NOT NULL,
+  broadcast   TEXT DEFAULT '255.255.255.255',
+  host        TEXT,
+  created_at  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 `)
 
 // Columns added after the first version (ALTER TABLE only if they're missing)
@@ -90,6 +106,8 @@ export const TABLES = {
   tasks: ['subject_id', 'topic_id', 'title', 'type', 'status', 'priority', 'due_date', 'grade', 'vmid', 'notes'],
   notes: ['subject_id', 'title', 'content', 'tags', 'vmid', 'pinned', 'updated_at'],
   sessions: ['subject_id', 'started_at', 'minutes', 'note'],
+  snippets: ['category', 'title', 'command', 'description'],
+  wol_devices: ['name', 'mac', 'broadcast', 'host'],
 }
 
 const toSql = (v) => (typeof v === 'boolean' ? (v ? 1 : 0) : v === undefined || v === '' ? null : v)
@@ -157,6 +175,8 @@ export function snapshot() {
     notes: list('notes'),
     sessions: db.prepare('SELECT * FROM sessions ORDER BY started_at DESC').all(),
     vm_meta: db.prepare('SELECT * FROM vm_meta').all(),
+    snippets: list('snippets'),
+    wol_devices: list('wol_devices'),
     settings: getSettings(),
   }
 }
@@ -168,7 +188,7 @@ export function restore(data) {
   const applied = db.prepare("SELECT key, value FROM settings WHERE key LIKE 'migration_%' OR key LIKE 'telegram%' OR key LIKE 'moodle%'").all()
   db.exec('BEGIN')
   try {
-    for (const t of ['sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings']) db.exec(`DELETE FROM ${t}`)
+    for (const t of ['sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings', 'snippets', 'wol_devices']) db.exec(`DELETE FROM ${t}`)
     const keep = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
     for (const m of applied) keep.run(m.key, m.value)
     const ins = (table, cols, rows) => {
@@ -181,6 +201,8 @@ export function restore(data) {
     ins('notes', ['id', ...TABLES.notes, 'created_at'], data.notes)
     ins('sessions', ['id', ...TABLES.sessions], data.sessions)
     ins('vm_meta', ['vmid', 'alias', 'purpose', 'subject_id', 'notes', 'favorite'], data.vm_meta)
+    ins('snippets', ['id', ...TABLES.snippets, 'created_at'], data.snippets)
+    ins('wol_devices', ['id', ...TABLES.wol_devices, 'created_at'], data.wol_devices)
     setSettings(data.settings || {})
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('seeded', '1')").run()
     db.exec('COMMIT')

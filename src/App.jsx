@@ -1,6 +1,7 @@
 import { Component } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import Sidebar from './components/Sidebar.jsx'
+import BottomNav from './components/BottomNav.jsx'
 import Topbar from './components/Topbar.jsx'
 import { ease } from './components/ui.jsx'
 import { Button, ConfirmProvider, ToastProvider } from './components/kit.jsx'
@@ -18,8 +19,11 @@ import Study from './pages/Study.jsx'
 import Settings from './pages/Settings.jsx'
 import Subnets from './pages/tools/Subnets.jsx'
 import BaseConverter from './pages/tools/BaseConverter.jsx'
+import NetDiag from './pages/tools/NetDiag.jsx'
+import Cheatsheets from './pages/tools/Cheatsheets.jsx'
+import WakeOnLan from './pages/tools/WakeOnLan.jsx'
 
-const PAGES = { dashboard: Dashboard, maquinas: Machines, asignaturas: Subjects, tareas: Tasks, calendario: Calendar, apuntes: Notes, estudio: Study, ajustes: Settings, subredes: Subnets, conversor: BaseConverter }
+const PAGES = { dashboard: Dashboard, maquinas: Machines, asignaturas: Subjects, tareas: Tasks, calendario: Calendar, apuntes: Notes, estudio: Study, ajustes: Settings, subredes: Subnets, conversor: BaseConverter, diagnostico: NetDiag, chuletas: Cheatsheets, wol: WakeOnLan }
 
 /** If a page crashes, show the error there instead of leaving the whole panel blank. */
 class PageErrorBoundary extends Component {
@@ -51,9 +55,9 @@ function Shell() {
   const { data, error, reload } = useData()
   const Page = PAGES[page]
   return (
-    <div className="app-bg flex min-h-screen gap-5 p-4 font-sans">
+    <div className="app-bg flex min-h-screen gap-5 p-3 pt-[max(0.75rem,env(safe-area-inset-top))] font-sans md:p-4">
       <Sidebar />
-      <main className="min-w-0 flex-1 pb-6 pr-1">
+      <main className="min-w-0 flex-1 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:pb-6 md:pr-1">
         <Topbar />
         {!data ? (
           <div className="glass p-8 text-center text-[13px] text-slate-500">
@@ -82,6 +86,7 @@ function Shell() {
           </AnimatePresence>
         )}
       </main>
+      <BottomNav />
     </div>
   )
 }

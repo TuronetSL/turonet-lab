@@ -1,6 +1,8 @@
 import express from 'express'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { createServer as createHttpsServer } from 'node:https'
+import { resolve as resolvePath } from 'node:path'
 import { hostname } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -8,6 +10,7 @@ import * as store from './db.js'
 import { createProxmox, POWER_ACTIONS } from './proxmox.js'
 import { createMoodle } from './moodle.js'
 import { createTelegram } from './telegram.js'
+import * as net from './nettools.js'
 
 const app = express()
 const pve = createProxmox()
@@ -45,8 +48,30 @@ function getCookie(req, name) {
   return m ? decodeURIComponent(m[1]) : null
 }
 const isLogged = (req) => !PASSWORD || sessions.has(getCookie(req, 'tl_session'))
+// Over HTTPS the session cookie is marked Secure (never sent over plain HTTP)
+const cookieFlags = (req) => `HttpOnly; SameSite=Strict; Path=/${req.secure ? '; Secure' : ''}`
 
-app.get('/api/auth', (req, res) => res.json({ required: !!PASSWORD, logged: isLogged(req) }))
+// ——— HTTPS (needed to install the panel as an app on the phone) ———
+// deploy/make-cert.sh creates a private CA + certificate and sets TLS_CERT_FILE / TLS_KEY_FILE.
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
+const fromRoot = (f) => (f ? resolvePath(ROOT, f) : '')
+const TLS_CERT = fromRoot(process.env.TLS_CERT_FILE)
+const TLS_KEY = fromRoot(process.env.TLS_KEY_FILE)
+const TLS_CA = fromRoot(process.env.TLS_CA_FILE || 'certs/ca.crt')
+const HTTPS_PORT = Number(process.env.HTTPS_PORT) || 3443
+const tlsReady = !!(TLS_CERT && TLS_KEY && existsSync(TLS_CERT) && existsSync(TLS_KEY))
+
+app.get('/api/auth', (req, res) =>
+  res.json({ required: !!PASSWORD, logged: isLogged(req), https: tlsReady ? { port: HTTPS_PORT, ca: existsSync(TLS_CA) } : null }),
+)
+
+// The CA certificate is public (it has no private key): the phone downloads it once to trust the panel
+app.get('/turonet-ca.crt', (req, res) => {
+  if (!existsSync(TLS_CA)) return res.status(404).send('No hay certificado: ejecuta deploy/make-cert.sh')
+  res.setHeader('Content-Type', 'application/x-x509-ca-cert')
+  res.setHeader('Content-Disposition', 'attachment; filename="turonet-lab-ca.crt"')
+  res.send(readFileSync(TLS_CA))
+})
 
 app.post('/api/login', async (req, res) => {
   const ok = PASSWORD && timingSafeEqual(hash(String(req.body?.password || '')), hash(PASSWORD))
@@ -56,13 +81,13 @@ app.post('/api/login', async (req, res) => {
   }
   const token = randomBytes(24).toString('hex')
   sessions.add(token)
-  res.setHeader('Set-Cookie', `tl_session=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${60 * 60 * 24 * 30}`)
+  res.setHeader('Set-Cookie', `tl_session=${token}; ${cookieFlags(req)}; Max-Age=${60 * 60 * 24 * 30}`)
   res.json({ ok: true })
 })
 
 app.post('/api/logout', (req, res) => {
   sessions.delete(getCookie(req, 'tl_session'))
-  res.setHeader('Set-Cookie', 'tl_session=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0')
+  res.setHeader('Set-Cookie', `tl_session=; ${cookieFlags(req)}; Max-Age=0`)
   res.json({ ok: true })
 })
 
@@ -190,6 +215,23 @@ app.post('/api/moodle/sync', wrap(async () => {
   return { result, status: moodle.status(), data: store.snapshot() }
 }))
 
+// ——— Network tools (run from the server, inside your LAN) ———
+let toolsRunning = 0
+const limited = (fn) => async (req) => {
+  if (toolsRunning >= 3) throw Object.assign(new Error('Hay otras pruebas en marcha: espera unos segundos'), { status: 429 })
+  toolsRunning++
+  try {
+    return await fn(req.body || {})
+  } finally {
+    toolsRunning--
+  }
+}
+app.post('/api/tools/ping', wrap(limited((b) => net.ping(b.host, b.count))))
+app.post('/api/tools/ports', wrap(limited((b) => net.scanPorts(b.host, b.ports, b.timeout))))
+app.post('/api/tools/dns', wrap(limited((b) => net.dnsLookup(b.name, b.type, b.server))))
+app.post('/api/tools/traceroute', wrap(limited((b) => net.traceroute(b.host))))
+app.post('/api/tools/wol', wrap(limited((b) => net.wake(b.mac, b.broadcast, b.port))))
+
 // ——— Telegram ———
 app.get('/api/telegram', wrap(() => telegram.status()))
 app.post('/api/telegram/pair', wrap(() => telegram.startPairing()))
@@ -239,7 +281,7 @@ app.delete('/api/data/:table/:id', wrap((req) => {
 app.use('/api', (req, res) => res.status(404).json({ error: 'Ruta no encontrada' }))
 
 // ——— Serve the built web (npm run build) in production ———
-const dist = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist')
+const dist = join(ROOT, 'dist')
 if (existsSync(dist)) {
   app.use(express.static(dist))
   app.get(/^(?!\/api).*/, (req, res) => res.sendFile(join(dist, 'index.html')))
@@ -260,3 +302,13 @@ app.listen(PORT, HOST, () => {
   }
   if (telegram.configured) telegram.start()
 })
+
+if (tlsReady) {
+  try {
+    createHttpsServer({ cert: readFileSync(TLS_CERT), key: readFileSync(TLS_KEY) }, app)
+      .on('error', (e) => console.log(`→ HTTPS no disponible: ${e.message}`))
+      .listen(HTTPS_PORT, HOST, () => console.log(`→ HTTPS (app móvil) en https://${HOST}:${HTTPS_PORT}`))
+  } catch (e) {
+    console.log(`→ HTTPS no disponible: ${e.message}`)
+  }
+}

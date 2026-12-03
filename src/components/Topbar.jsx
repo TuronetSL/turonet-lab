@@ -194,7 +194,7 @@ function ConnectionBadge() {
   return (
     <button onClick={() => navigate('ajustes')} title={error || status.error || ''} className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold ring-1 ${demo ? 'bg-amber-50 text-amber-700 ring-amber-100' : ok ? 'bg-emerald-50 text-emerald-700 ring-emerald-100' : 'bg-rose-50 text-rose-700 ring-rose-100'}`}>
       {demo ? <FlaskConical size={12} /> : ok ? <Wifi size={12} /> : <WifiOff size={12} />}
-      {demo ? 'Modo demo' : ok ? `Proxmox ${status.version || ''}` : 'Sin conexión con Proxmox'}
+      <span className="hidden sm:inline">{demo ? 'Modo demo' : ok ? `Proxmox ${status.version || ''}` : 'Sin conexión con Proxmox'}</span>
     </button>
   )
 }
@@ -223,7 +223,7 @@ export default function Topbar() {
   const label = pageLabel(page)
 
   return (
-    <header className="relative z-30 mb-6 flex flex-wrap items-center gap-3">
+    <header className="relative z-30 mb-5 flex flex-wrap items-center gap-2 md:mb-6 md:gap-3">
       <div className="glass flex items-center gap-2 !rounded-full px-4 py-2 text-[12px]">
         <span className="font-semibold text-slate-900">Turonet Lab</span>
         <ChevronRight size={13} className="text-slate-400" />
@@ -231,7 +231,7 @@ export default function Topbar() {
           <motion.span key={label} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }} className="text-slate-500">{label}</motion.span>
         </AnimatePresence>
       </div>
-      <div className="flex items-center gap-2 text-[12px] text-slate-500">
+      <div className="hidden items-center gap-2 text-[12px] text-slate-500 lg:flex">
         <span className="capitalize">{now.toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short' })}</span>
         <span className="font-semibold text-slate-800">{now.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</span>
       </div>

@@ -26,6 +26,15 @@ if [ "$need_node" -eq 1 ]; then
 fi
 echo "    Node $(node --version)"
 
+echo "==> Herramientas de red (ping, traceroute) para Diagnóstico de red"
+missing=""
+command -v ping >/dev/null 2>&1 || missing="$missing iputils-ping"
+command -v traceroute >/dev/null 2>&1 || missing="$missing traceroute"
+if [ -n "$missing" ]; then apt-get update -qq && apt-get install -y $missing; fi
+# Let non-root users (the service runs as 'turonet') send ping without raw sockets
+echo 'net.ipv4.ping_group_range = 0 2147483647' > /etc/sysctl.d/99-turonet-lab.conf
+sysctl -q -p /etc/sysctl.d/99-turonet-lab.conf 2>/dev/null || echo "    (no se pudo ajustar ping_group_range; si el ping falla, revisa los permisos del contenedor)"
+
 echo "==> 2/5 Usuario de sistema '$APP_USER' (el servicio no corre como root)"
 id "$APP_USER" >/dev/null 2>&1 || useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin "$APP_USER"
 
@@ -42,6 +51,8 @@ if [ ! -f .env ]; then
   new_env=1
 fi
 mkdir -p data
+# HTTPS certificate (for the phone app): created once, kept on updates
+if [ ! -f certs/server.crt ]; then bash deploy/make-cert.sh; fi
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 chmod 600 .env
 
@@ -64,3 +75,7 @@ else
 fi
 echo
 echo "Abre http://$ip:$port desde cualquier equipo de tu red."
+if grep -q '^TLS_CERT_FILE=' .env; then
+  hport=$(grep -E '^HTTPS_PORT=' .env | cut -d= -f2); hport=${hport:-3443}
+  echo "App móvil (HTTPS): https://$ip:$hport  — en el panel: Ajustes → App móvil"
+fi
