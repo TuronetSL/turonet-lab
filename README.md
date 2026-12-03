@@ -234,7 +234,15 @@ Qué hace:
 - **Resumen diario** a la hora que elijas: entregas de hoy y mañana, exámenes de la semana y lo que va fuera de plazo.
 - **Moodle**: te avisa cuando aparece una entrega nueva.
 - **Máquinas**: alerta si una VM o contenedor se apaga sin que lo hayas hecho desde el panel, o si se pierde la conexión con Proxmox (y cuando vuelve).
-- **Comandos**: `/hoy`, `/semana`, `/examenes`, `/maquinas`, `/moodle`, `/ayuda`.
+- **Alertas del homelab** (se comprueban cada 2 minutos):
+  - Un almacenamiento de Proxmox (`local`, `local-lvm`…) o el disco de un contenedor LXC pasa del umbral (90 % por defecto).
+  - La RAM o la CPU del servidor se quedan altas un rato (90 % durante 10 min por defecto; los picos cortos no avisan).
+  - Proxmox se ha reiniciado.
+  - Falla una copia de seguridad (vzdump) u otra tarea de Proxmox, o termina con avisos.
+  - El certificado HTTPS del panel caduca en 30, 14, 7, 3 o 1 días, o ya ha caducado.
+
+  Cada alerta llega una vez cuando empieza y otra cuando se soluciona. Los umbrales se cambian en **Ajustes → Alertas del homelab**, donde también ves los problemas activos y los últimos avisos. Los problemas activos salen además en la campana de arriba, aunque no uses Telegram. Necesita `Sys.Audit` y `Datastore.Audit` en el rol del token (ya vienen en el de la sección 2).
+- **Comandos**: `/hoy`, `/semana`, `/examenes`, `/maquinas`, `/alertas`, `/moodle`, `/ayuda`.
 
 El bot solo responde al chat vinculado con el código de 6 cifras (válido 10 minutos), así que nadie más puede usarlo. Funciona sin abrir puertos: es el servidor el que pregunta a Telegram por los mensajes nuevos.
 
@@ -293,6 +301,7 @@ server/
   netscan.js   Inventario de red: barrido, ARP, fabricantes y avisos
   netmap.js    Mapa de red: generarlo desde el inventario y Proxmox, posiciones
   monitor.js   Monitor de servicios: comprobaciones, historial, caídas y avisos
+  health.js    Alertas del homelab: discos, RAM/CPU, reinicios, tareas fallidas y certificado
 src/
   data.jsx     Llamadas a la API y estado compartido
   pages/       Dashboard, Máquinas, Asignaturas, Horario y notas, Tareas, Apuntes, Estudio, Ajustes

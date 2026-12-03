@@ -5,7 +5,9 @@ import { db, getSettings } from './db.js'
 
 const KEY = { chat: 'telegramChatId', prefs: 'telegramPrefs', lastDaily: 'telegramLastDaily' }
 // vmAlertsPanel: also tell about machines you shut down yourself from the panel
-const DEFAULT_PREFS = { daily: true, dailyTime: '08:00', moodle: true, vmAlerts: true, vmAlertsPanel: true, netNew: true, monitors: true }
+const DEFAULT_PREFS = { daily: true, dailyTime: '08:00', moodle: true, vmAlerts: true, vmAlertsPanel: true, netNew: true, monitors: true,
+  // Homelab health (health.js): resources, reboots and the panel's certificate · failed Proxmox tasks · thresholds
+  health: true, tasks: true, diskPct: 90, memPct: 90, cpuPct: 90, hotMinutes: 10 }
 const OPEN = "status IN ('pendiente', 'en_curso')"
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -15,7 +17,7 @@ const setKey = (k, v) =>
     ? db.prepare('DELETE FROM settings WHERE key = ?').run(k)
     : db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v))
 
-export function createTelegram({ env = process.env, pve, isSelf, recentActions, syncMoodle }) {
+export function createTelegram({ env = process.env, pve, isSelf, recentActions, syncMoodle, healthStatus }) {
   const token = (env.TELEGRAM_BOT_TOKEN || '').trim()
   const timeZone = (env.PANEL_TZ || env.MOODLE_TZ || 'Europe/Madrid').trim()
   const configured = /^\d+:[\w-]{20,}$/.test(token)
@@ -161,6 +163,14 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
     }
   }
 
+  function alertsMsg() {
+    const st = healthStatus?.()
+    if (!st) return 'Las alertas no están disponibles.'
+    const active = st.active.length ? st.active.map((a) => `⚠️ ${esc(a.title)}`).join('\n') : '✅ Todo en orden: discos, RAM, CPU y certificado.'
+    const recent = st.log.slice(0, 5).map((l) => `${l.level === 'ok' ? '🟢' : l.level === 'error' ? '🔴' : '🟠'} ${new Date(l.at).toLocaleString('es-ES', { timeZone, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${esc(l.text)}`)
+    return `🩺 <b>Estado del homelab</b>\n\n${active}${recent.length ? `\n\n<b>Últimos avisos</b>\n${recent.join('\n')}` : ''}`
+  }
+
   const HELP = [
     '🤖 <b>Turonet Lab</b>',
     '',
@@ -168,6 +178,7 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
     '/semana — entregas de los próximos 7 días',
     '/examenes — próximos exámenes',
     '/maquinas — estado de tus máquinas',
+    '/alertas — problemas activos del homelab',
     '/moodle — sincronizar Moodle ahora',
     '/ayuda — esta ayuda',
   ].join('\n')
@@ -199,6 +210,7 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
     if (cmd === '/semana') return send(week())
     if (cmd === '/examenes' || cmd === '/exámenes') return send(examsMsg())
     if (cmd === '/maquinas' || cmd === '/máquinas') return send(await machinesMsg())
+    if (cmd === '/alertas' || cmd === '/estado') return send(alertsMsg())
     if (cmd === '/moodle') {
       if (!syncMoodle) return send('Moodle no está configurado en el panel.')
       try {
@@ -303,6 +315,11 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
       stopped = true
     },
     checkMachines: () => watchMachines(),
+    getPrefs: () => prefs(),
+    /** For other modules: send if Telegram is set up and linked, never throws. */
+    async notify(html) {
+      if (configured && chatId()) await safeSend(html)
+    },
     status() {
       return {
         configured,
@@ -331,6 +348,12 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
       if (typeof patch.vmAlertsPanel === 'boolean') next.vmAlertsPanel = patch.vmAlertsPanel
       if (typeof patch.netNew === 'boolean') next.netNew = patch.netNew
       if (typeof patch.monitors === 'boolean') next.monitors = patch.monitors
+      if (typeof patch.health === 'boolean') next.health = patch.health
+      if (typeof patch.tasks === 'boolean') next.tasks = patch.tasks
+      for (const [k, min, max] of [['diskPct', 50, 99], ['memPct', 50, 99], ['cpuPct', 50, 100], ['hotMinutes', 2, 120]]) {
+        const v = Number(patch[k])
+        if (patch[k] != null && Number.isInteger(v) && v >= min && v <= max) next[k] = v
+      }
       if (typeof patch.dailyTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(patch.dailyTime)) {
         if (patch.dailyTime !== next.dailyTime) setKey(KEY.lastDaily, null) // allow today's digest at the new time
         next.dailyTime = patch.dailyTime

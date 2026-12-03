@@ -13,6 +13,7 @@ import { createTelegram } from './telegram.js'
 import * as net from './nettools.js'
 import { createNetscan } from './netscan.js'
 import { createMonitor } from './monitor.js'
+import { createHealth } from './health.js'
 import * as netmap from './netmap.js'
 
 const app = express()
@@ -20,7 +21,7 @@ const pve = createProxmox()
 const moodle = createMoodle()
 // Machines powered on/off from the panel recently (so Telegram doesn't alert about them)
 const recentActions = new Map()
-const telegram = createTelegram({ pve, isSelf: (r) => isSelf(r), recentActions, syncMoodle: moodle.configured ? (o) => syncMoodle(o) : null })
+const telegram = createTelegram({ pve, isSelf: (r) => isSelf(r), recentActions, syncMoodle: moodle.configured ? (o) => syncMoodle(o) : null, healthStatus: () => health.status() })
 
 /** Moodle sync + Telegram notice about new tasks. */
 async function syncMoodle({ notify = true } = {}) {
@@ -65,6 +66,10 @@ const TLS_KEY = fromRoot(process.env.TLS_KEY_FILE)
 const TLS_CA = fromRoot(process.env.TLS_CA_FILE || 'certs/ca.crt')
 const HTTPS_PORT = Number(process.env.HTTPS_PORT) || 3443
 const tlsReady = !!(TLS_CERT && TLS_KEY && existsSync(TLS_CERT) && existsSync(TLS_KEY))
+const health = createHealth({
+  pve, prefs: () => telegram.getPrefs(), notify: (html) => telegram.notify(html), certFile: tlsReady ? TLS_CERT : null,
+  timeZone: (process.env.PANEL_TZ || process.env.MOODLE_TZ || 'Europe/Madrid').trim(),
+})
 
 // With HTTPS ready, plain HTTP sends you to the HTTPS address (HTTPS_REDIRECT=false turns it off).
 // Not for the CA certificate (a new device downloads it before trusting HTTPS) nor for requests from the server itself.
@@ -308,6 +313,14 @@ app.put('/api/monitors/:id', wrap((req) => monitor.update(idParam(req), req.body
 app.delete('/api/monitors/:id', wrap((req) => monitor.remove(idParam(req))))
 app.post('/api/monitors/:id/check', wrap((req) => monitor.checkNow(idParam(req))))
 
+// ——— Homelab health alerts ———
+app.get('/api/health', wrap(() => health.status()))
+app.post('/api/health/check', wrap(async () => {
+  await health.run()
+  return health.status()
+}))
+app.post('/api/health/clear-log', wrap(() => health.clearLog()))
+
 // ——— Telegram ———
 app.get('/api/telegram', wrap(() => telegram.status()))
 app.post('/api/telegram/pair', wrap(() => telegram.startPairing()))
@@ -377,6 +390,7 @@ app.listen(PORT, HOST, () => {
     setInterval(run, minutes * 60000)
   }
   if (telegram.configured) telegram.start()
+  health.start()
   netscan.start()
   monitor.start()
 })

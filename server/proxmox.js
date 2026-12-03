@@ -109,6 +109,20 @@ function createReal({ url, tokenId, secret, insecure }) {
     async power(node, type, vmid, action) {
       return call('POST', `/nodes/${node}/${type}/${vmid}/status/${action}`, {})
     },
+    /** Storages of a node that are on and have a size (local, local-lvm, NFS…). */
+    async storages(node) {
+      const list = await call('GET', `/nodes/${node}/storage`)
+      return (list || [])
+        .filter((s) => s.active && s.enabled !== 0 && s.total > 0)
+        .map((s) => ({ storage: s.storage, type: s.type, used: s.used ?? 0, total: s.total, shared: !!s.shared }))
+    },
+    /** Finished tasks that failed (or ended with warnings) since a UNIX time: backups, starts, migrations… */
+    async failedTasks(node, since) {
+      const list = await call('GET', `/nodes/${node}/tasks?errors=1&limit=100&since=${Math.floor(since)}`)
+      return (list || [])
+        .filter((t) => t.status && t.status !== 'OK' && t.endtime)
+        .map((t) => ({ upid: t.upid, type: t.type, id: t.id || '', user: t.user || '', status: t.status, starttime: t.starttime, endtime: t.endtime, node }))
+    },
 
     // ——— Snapshots ———
     async snapshots(node, type, vmid) {
@@ -282,6 +296,15 @@ function createDemo() {
       return m.ip ? [m.ip] : []
     },
     async macs() {
+      return []
+    },
+    async storages() {
+      return [
+        { storage: 'local', type: 'dir', used: 38 * GB, total: 94 * GB, shared: false },
+        { storage: 'local-lvm', type: 'lvmthin', used: 221 * GB, total: 348 * GB, shared: false },
+      ]
+    },
+    async failedTasks() {
       return []
     },
     async power(_node, _type, vmid, action) {

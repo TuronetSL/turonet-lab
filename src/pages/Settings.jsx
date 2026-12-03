@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, CheckCircle2, ExternalLink, ShieldCheck, Smartphone, Database, Download, Eraser, FlaskConical, GraduationCap, Loader2, RefreshCw, Save, Send, Server, Upload, User, XCircle } from 'lucide-react'
+import { Activity, AlertTriangle, Bot, CheckCircle2, ExternalLink, ShieldCheck, Smartphone, Database, Download, Eraser, FlaskConical, GraduationCap, Loader2, RefreshCw, Save, Send, Server, Upload, User, XCircle } from 'lucide-react'
 import { GlassCard, PageTitle } from '../components/ui.jsx'
 import { Button, Field, Input, Toggle, useConfirm, useToast } from '../components/kit.jsx'
 import { SubjectSelect } from '../components/common.jsx'
@@ -116,6 +116,8 @@ function TelegramSection() {
             )}
             <div><Toggle size="sm" checked={st.prefs.monitors !== false} onChange={(v) => setPref({ monitors: v })} label="Avisarme cuando un servicio del monitor se caiga o se recupere" /></div>
             <div><Toggle size="sm" checked={st.prefs.netNew !== false} onChange={(v) => setPref({ netNew: v })} label="Avisarme cuando aparezca un equipo nuevo en mi red" /></div>
+            <div><Toggle size="sm" checked={st.prefs.health !== false} onChange={(v) => setPref({ health: v })} label="Avisarme de discos llenos, RAM o CPU altas, reinicios de Proxmox y el certificado del panel" /></div>
+            <div><Toggle size="sm" checked={st.prefs.tasks !== false} onChange={(v) => setPref({ tasks: v })} label="Avisarme cuando falle una copia de seguridad u otra tarea de Proxmox" /></div>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" icon={Send} onClick={() => run('digest', () => api('POST', '/telegram/digest'), 'Resumen enviado')} disabled={!!busy}>Enviar el resumen ahora</Button>
@@ -130,7 +132,135 @@ function TelegramSection() {
               Desvincular
             </Button>
           </div>
-          <p className="text-[11px] text-slate-500">Comandos: /hoy · /semana · /examenes · /maquinas · /moodle · /ayuda</p>
+          <p className="text-[11px] text-slate-500">Comandos: /hoy · /semana · /examenes · /maquinas · /alertas · /moodle · /ayuda</p>
+        </div>
+      )}
+    </Section>
+  )
+}
+
+const THRESHOLDS = [
+  { key: 'diskPct', label: 'Disco lleno a partir de', unit: '%', min: 50, max: 99, help: 'Almacenamientos de Proxmox y discos de los contenedores' },
+  { key: 'memPct', label: 'RAM alta a partir de', unit: '%', min: 50, max: 99, help: 'De todo el servidor' },
+  { key: 'cpuPct', label: 'CPU alta a partir de', unit: '%', min: 50, max: 100, help: 'De todo el servidor' },
+  { key: 'hotMinutes', label: 'RAM o CPU alta durante', unit: 'min', min: 2, max: 120, help: 'Para no avisar de picos cortos' },
+]
+const LEVEL_DOT = { ok: 'bg-emerald-500', warn: 'bg-amber-500', error: 'bg-rose-500' }
+
+function HealthSection() {
+  const toast = useToast()
+  const [st, setSt] = useState(null)
+  const [prefs, setPrefs] = useState(null)
+  const [draft, setDraft] = useState({})
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    api('GET', '/health').then(setSt).catch(() => setSt({ active: [], log: [], error: 'No disponible' }))
+    api('GET', '/telegram').then((t) => setPrefs(t.prefs)).catch(() => {})
+  }, [])
+  const check = async () => {
+    setBusy(true)
+    try {
+      setSt(await api('POST', '/health/check'))
+      toast('Comprobado')
+    } catch (e) {
+      toast(e.message, 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const saveThreshold = async (key, raw) => {
+    const t = THRESHOLDS.find((x) => x.key === key)
+    const v = Math.round(Number(raw))
+    if (!Number.isFinite(v) || v < t.min || v > t.max) {
+      toast(`${t.label}: entre ${t.min} y ${t.max} ${t.unit}`, 'error')
+      setDraft((d) => ({ ...d, [key]: undefined }))
+      return
+    }
+    if (v === prefs[key]) return
+    try {
+      const r = await api('PUT', '/telegram/prefs', { [key]: v })
+      setPrefs(r.prefs)
+      setDraft((d) => ({ ...d, [key]: undefined }))
+      toast('Umbral guardado')
+    } catch (e) {
+      toast(e.message, 'error')
+    }
+  }
+
+  return (
+    <Section icon={Activity} title="Alertas del homelab" text="Discos casi llenos, RAM o CPU altas, reinicios de Proxmox, copias de seguridad fallidas y el certificado del panel" delay={0.22}>
+      {!st ? (
+        <p className="text-[12px] text-slate-500">Cargando…</p>
+      ) : (
+        <div className="space-y-4">
+          {st.active.length === 0 ? (
+            <div className="flex items-center gap-3 rounded-2xl bg-emerald-50 px-4 py-3 text-[12px]">
+              <CheckCircle2 size={18} className="shrink-0 text-emerald-600" />
+              <p className="flex-1 text-slate-600"><b className="text-slate-800">Todo en orden.</b> {st.lastRun ? `Última comprobación ${timeAgo(st.lastRun)}.` : 'Aún no se ha comprobado.'}</p>
+            </div>
+          ) : (
+            <ul className="space-y-1.5">
+              {st.active.map((a) => (
+                <li key={a.key} className="flex items-center gap-3 rounded-2xl bg-amber-50 px-4 py-2.5 text-[12px]">
+                  <AlertTriangle size={16} className="shrink-0 text-amber-600" />
+                  <span className="flex-1 font-medium text-slate-800">{a.title}</span>
+                  {a.since && <span className="text-[11px] text-slate-500">desde {timeAgo(a.since)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {st.error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-[12px] text-rose-700">No se pudo comprobar: {st.error}</p>}
+
+          {prefs && (
+            <div className="grid grid-cols-1 gap-3 rounded-2xl bg-slate-50 px-4 py-3 sm:grid-cols-2">
+              {THRESHOLDS.map((t) => (
+                <label key={t.key} className="block text-[12px]">
+                  <span className="font-medium text-slate-700">{t.label}</span>
+                  <span className="mt-1 flex items-center gap-2">
+                    <input
+                      type="number"
+                      min={t.min}
+                      max={t.max}
+                      value={draft[t.key] ?? prefs[t.key]}
+                      onChange={(e) => setDraft((d) => ({ ...d, [t.key]: e.target.value }))}
+                      onBlur={(e) => saveThreshold(t.key, e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                      className="w-20 rounded-lg border border-slate-200 bg-white/80 px-2 py-1 font-mono text-[12px] text-slate-800"
+                    />
+                    <span className="text-slate-500">{t.unit}</span>
+                  </span>
+                  <span className="mt-0.5 block text-[11px] text-slate-400">{t.help}</span>
+                </label>
+              ))}
+            </div>
+          )}
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <p className="text-[12px] font-semibold text-slate-700">Últimos avisos</p>
+              {st.log.length > 0 && (
+                <button onClick={() => api('POST', '/health/clear-log').then(setSt)} className="text-[11px] text-slate-400 hover:text-slate-600">Vaciar</button>
+              )}
+            </div>
+            {st.log.length === 0 ? (
+              <p className="text-[12px] text-slate-500">Ninguno todavía.</p>
+            ) : (
+              <ul className="max-h-48 space-y-1 overflow-y-auto pr-1">
+                {st.log.map((l, i) => (
+                  <li key={i} className="flex items-start gap-2.5 text-[12px]">
+                    <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${LEVEL_DOT[l.level] || 'bg-slate-400'}`} />
+                    <span className="flex-1 text-slate-700">{l.text}</span>
+                    <span className="shrink-0 text-[11px] text-slate-400">{timeAgo(l.at)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" icon={busy ? Loader2 : RefreshCw} onClick={check} disabled={busy}>Comprobar ahora</Button>
+            <p className="text-[11px] text-slate-500">Se comprueba solo cada 2 minutos. Los avisos llegan por Telegram si lo tienes vinculado.</p>
+          </div>
         </div>
       )}
     </Section>
@@ -507,6 +637,7 @@ pveum acl modify / -token 'turonetlab@pve!panel' -role TuronetLab`}</Code>
         </div>
       </div>
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <HealthSection />
         <TelegramSection />
         <MoodleSection />
         <MobileAppSection />

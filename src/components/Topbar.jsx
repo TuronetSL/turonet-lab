@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Bell, ChevronDown, ChevronRight, LogOut, Search, Settings, Timer, Wifi, WifiOff, FlaskConical } from 'lucide-react'
+import { AlertTriangle, Bell, ChevronDown, ChevronRight, LogOut, Search, Settings, Timer, Wifi, WifiOff, FlaskConical } from 'lucide-react'
 import { pageLabel } from './Sidebar.jsx'
 import { useNav } from '../nav.jsx'
-import { daysUntil, dueLabel, isOpen, useData, useLookups, useProxmox } from '../data.jsx'
+import { api, daysUntil, dueLabel, isOpen, useData, useLookups, useProxmox } from '../data.jsx'
 import { useTimer, clock } from '../timer.jsx'
 import { useAuth } from '../auth.jsx'
 import ThemeToggle from './ThemeToggle.jsx'
@@ -59,15 +59,36 @@ function Notifications() {
   const items = (data?.tasks || [])
     .filter((t) => isOpen(t) && t.due_date && daysUntil(t.due_date) <= 3)
     .sort((a, b) => a.due_date.localeCompare(b.due_date))
+  // Homelab problems (full disks, high RAM…), refreshed every 2 minutes and when the bell opens
+  const [alerts, setAlerts] = useState([])
+  useEffect(() => {
+    const load = () => api('GET', '/health').then((s) => setAlerts(s.active || [])).catch(() => {})
+    load()
+    const id = setInterval(load, 120000)
+    return () => clearInterval(id)
+  }, [open])
+  const count = items.length + alerts.length
   return (
     <div ref={ref} className="relative">
       <motion.button whileTap={{ scale: 0.92 }} onClick={() => setOpen((o) => !o)} className="glass relative flex h-10 w-10 items-center justify-center !rounded-full" aria-label="Avisos">
         <Bell size={16} className="text-slate-600" />
-        {items.length > 0 && <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-semibold text-white ring-2 ring-white">{items.length}</span>}
+        {count > 0 && <span className="absolute right-1.5 top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-semibold text-white ring-2 ring-white">{count}</span>}
       </motion.button>
       <AnimatePresence>
         {open && (
           <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }} className={`${dropdown} w-80`}>
+            {alerts.length > 0 && (
+              <>
+                <p className="px-3 pb-2 pt-1.5 text-[13px] font-semibold text-slate-900">Homelab</p>
+                {alerts.map((a) => (
+                  <button key={a.key} onClick={() => { navigate('ajustes'); setOpen(false) }} className="flex w-full items-start gap-3 rounded-xl px-3 py-2 text-left hover:bg-indigo-50">
+                    <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-500" />
+                    <span className="text-[12px] font-semibold text-slate-700">{a.title}</span>
+                  </button>
+                ))}
+                <div className="mx-3 my-1.5 border-t border-slate-100" />
+              </>
+            )}
             <p className="px-3 pb-2 pt-1.5 text-[13px] font-semibold text-slate-900">Próximas entregas</p>
             {items.length === 0 && <p className="px-3 pb-3 text-[12px] text-slate-500">Nada urgente en los próximos 3 días.</p>}
             {items.map((t) => {
