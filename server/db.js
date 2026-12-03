@@ -210,6 +210,7 @@ const SEED = [
   ['Gestión de Bases de Datos', 'GBD', 'emerald', 'database', ['Modelo entidad-relación', 'Modelo relacional y normalización', 'SQL: DDL', 'SQL: DML y consultas', 'Vistas, usuarios y permisos']],
   ['Lenguajes de Marcas', 'LMSGI', 'rose', 'code', ['HTML y CSS', 'XML, DTD y XSD', 'XPath y XSLT', 'JSON']],
   ['Inglés profesional', 'IP', 'purple', 'languages', INGLES_TOPICS],
+  ['Laboratorio de pruebas', 'LAB', 'slate', 'lab', []],
 ]
 
 function seed() {
@@ -297,4 +298,11 @@ migrate('migration_ingles_ip', () => {
   const id = Number(db.prepare('INSERT INTO subjects (name, code, color, icon) VALUES (?, ?, ?, ?)').run('Inglés profesional', 'IP', 'purple', 'languages').lastInsertRowid)
   const ins = db.prepare('INSERT INTO topics (subject_id, name, position, done) VALUES (?, ?, ?, 0)')
   INGLES_TOPICS.forEach((t, i) => ins.run(id, t, i))
+})
+
+// 2026-12: añadir Laboratorio de pruebas (curso ASIR1-LAB de Moodle) si no existe ya
+migrate('migration_laboratorio_lab', () => {
+  const exists = db.prepare("SELECT 1 FROM subjects WHERE upper(code) = 'LAB' OR lower(name) LIKE '%laboratorio%'").get()
+  if (exists) return
+  db.prepare('INSERT INTO subjects (name, code, color, icon) VALUES (?, ?, ?, ?)').run('Laboratorio de pruebas', 'LAB', 'slate', 'lab')
 })
