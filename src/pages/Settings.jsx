@@ -108,7 +108,12 @@ function TelegramSection() {
               </span>
             </div>
             <div><Toggle size="sm" checked={st.prefs.moodle} onChange={(v) => setPref({ moodle: v })} label="Avisarme de tareas nuevas en Moodle" /></div>
-            <div><Toggle size="sm" checked={st.prefs.vmAlerts} onChange={(v) => setPref({ vmAlerts: v })} label="Alertas si una máquina se apaga sola o se pierde Proxmox" /></div>
+            <div><Toggle size="sm" checked={st.prefs.vmAlerts} onChange={(v) => setPref({ vmAlerts: v })} label="Avisarme cuando se apague una máquina (o se pierda Proxmox)" /></div>
+            {st.prefs.vmAlerts && (
+              <div className="pl-11">
+                <Toggle size="sm" checked={st.prefs.vmAlertsPanel !== false} onChange={(v) => setPref({ vmAlertsPanel: v })} label="Incluir también las que apago yo desde el panel" />
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" icon={Send} onClick={() => run('digest', () => api('POST', '/telegram/digest'), 'Resumen enviado')} disabled={!!busy}>Enviar el resumen ahora</Button>

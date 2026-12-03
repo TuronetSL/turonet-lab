@@ -4,7 +4,8 @@ import { randomInt } from 'node:crypto'
 import { db, getSettings } from './db.js'
 
 const KEY = { chat: 'telegramChatId', prefs: 'telegramPrefs', lastDaily: 'telegramLastDaily' }
-const DEFAULT_PREFS = { daily: true, dailyTime: '08:00', moodle: true, vmAlerts: true }
+// vmAlertsPanel: also tell about machines you shut down yourself from the panel
+const DEFAULT_PREFS = { daily: true, dailyTime: '08:00', moodle: true, vmAlerts: true, vmAlertsPanel: true }
 const OPEN = "status IN ('pendiente', 'en_curso')"
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -208,9 +209,15 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
       lastState.set(v.vmid, v.status)
       if (!prev || prev === v.status) continue
       const byPanel = Date.now() - (recentActions.get(v.vmid) || 0) < 5 * 60000
-      if (prev === 'running' && v.status !== 'running' && !byPanel) {
+      const time = new Intl.DateTimeFormat('es-ES', { timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date())
+      if (prev === 'running' && v.status !== 'running') {
+        if (byPanel && !prefs().vmAlertsPanel) continue
         downAlerted.add(v.vmid)
-        await safeSend(`⚠️ <b>${esc(v.name)}</b> (<code>${v.vmid}</code>) se ha apagado.\nNo ha sido desde el panel: puede que se haya colgado o la hayan apagado desde Proxmox.`)
+        await safeSend(
+          byPanel
+            ? `🔌 <b>${esc(v.name)}</b> (<code>${v.vmid}</code>) se ha apagado a las ${time}.\nApagada desde el panel.`
+            : `⚠️ <b>${esc(v.name)}</b> (<code>${v.vmid}</code>) se ha apagado a las ${time}.\nNo ha sido desde el panel: puede que se haya colgado, o que la hayan apagado desde Proxmox o desde dentro de la máquina.`,
+        )
       } else if (v.status === 'running' && downAlerted.has(v.vmid)) {
         downAlerted.delete(v.vmid)
         await safeSend(`✅ <b>${esc(v.name)}</b> (<code>${v.vmid}</code>) vuelve a estar encendida.`)
@@ -278,6 +285,7 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
       if (typeof patch.daily === 'boolean') next.daily = patch.daily
       if (typeof patch.moodle === 'boolean') next.moodle = patch.moodle
       if (typeof patch.vmAlerts === 'boolean') next.vmAlerts = patch.vmAlerts
+      if (typeof patch.vmAlertsPanel === 'boolean') next.vmAlertsPanel = patch.vmAlertsPanel
       if (typeof patch.dailyTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(patch.dailyTime)) {
         if (patch.dailyTime !== next.dailyTime) setKey(KEY.lastDaily, null) // allow today's digest at the new time
         next.dailyTime = patch.dailyTime
