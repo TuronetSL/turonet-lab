@@ -86,6 +86,28 @@ CREATE TABLE IF NOT EXISTS wol_devices (
   host        TEXT,
   created_at  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+-- Horario semanal de clases (day: 1 = lunes … 7 = domingo; horas 'HH:MM')
+CREATE TABLE IF NOT EXISTS schedule (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  subject_id  INTEGER REFERENCES subjects(id) ON DELETE CASCADE,
+  label       TEXT,
+  day         INTEGER NOT NULL,
+  start_time  TEXT NOT NULL,
+  end_time    TEXT NOT NULL,
+  room        TEXT,
+  created_at  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+-- Elementos que cuentan para la nota de cada evaluación (examen 40 %, prácticas 30 %…)
+CREATE TABLE IF NOT EXISTS grade_items (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  subject_id  INTEGER NOT NULL REFERENCES subjects(id) ON DELETE CASCADE,
+  term        INTEGER DEFAULT 1,
+  name        TEXT NOT NULL,
+  weight      REAL DEFAULT 0,
+  grade       REAL,
+  task_id     INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
+  created_at  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 -- Equipos vistos en tu red (Herramientas → Inventario de red). Uno por MAC.
 CREATE TABLE IF NOT EXISTS network_devices (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -168,6 +190,27 @@ export const TABLES = {
   sessions: ['subject_id', 'started_at', 'minutes', 'note'],
   snippets: ['category', 'title', 'command', 'description'],
   wol_devices: ['name', 'mac', 'broadcast', 'host'],
+  schedule: ['subject_id', 'label', 'day', 'start_time', 'end_time', 'room'],
+  grade_items: ['subject_id', 'term', 'name', 'weight', 'grade', 'task_id'],
+}
+
+const bad = (msg) => Object.assign(new Error(msg), { status: 400 })
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
+const isNum = (v) => v === null || v === undefined || v === '' || Number.isFinite(Number(v))
+/** Extra checks for tables whose rows the database alone can't validate. Gets the row as it will be saved. */
+const VALIDATE = {
+  schedule(r) {
+    if (!r.subject_id && !String(r.label || '').trim()) throw bad('Elige una asignatura o escribe un nombre')
+    if (!(Number(r.day) >= 1 && Number(r.day) <= 7)) throw bad('Día no válido')
+    if (!HHMM.test(r.start_time || '') || !HHMM.test(r.end_time || '')) throw bad('Hora no válida (HH:MM)')
+    if (r.end_time <= r.start_time) throw bad('La hora de fin debe ser posterior a la de inicio')
+  },
+  grade_items(r) {
+    if (!String(r.name || '').trim()) throw bad('Escribe qué se evalúa')
+    if (!(Number(r.term) >= 1 && Number(r.term) <= 3)) throw bad('Evaluación no válida')
+    if (!isNum(r.weight) || Number(r.weight) < 0 || Number(r.weight) > 100) throw bad('El peso va de 0 a 100 %')
+    if (!isNum(r.grade) || (r.grade !== null && r.grade !== undefined && r.grade !== '' && (Number(r.grade) < 0 || Number(r.grade) > 10))) throw bad('La nota va de 0 a 10')
+  },
 }
 
 const toSql = (v) => (typeof v === 'boolean' ? (v ? 1 : 0) : v === undefined || v === '' ? null : v)
@@ -181,6 +224,7 @@ export function get(table, id) {
 }
 
 export function insert(table, body) {
+  VALIDATE[table]?.(body)
   const cols = TABLES[table].filter((c) => body[c] !== undefined)
   if (!cols.length) throw Object.assign(new Error('Sin datos'), { status: 400 })
   const sql = `INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`
@@ -195,6 +239,11 @@ export function update(table, id, body) {
     body.updated_at = new Date().toISOString()
   }
   if (!cols.length) return get(table, id)
+  if (VALIDATE[table]) {
+    const current = get(table, id)
+    if (!current) return null
+    VALIDATE[table]({ ...current, ...Object.fromEntries(cols.map((c) => [c, body[c]])) })
+  }
   db.prepare(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`).run(...cols.map((c) => toSql(body[c])), id)
   return get(table, id)
 }
@@ -239,6 +288,8 @@ export function snapshot() {
     wol_devices: list('wol_devices'),
     network_devices: db.prepare('SELECT * FROM network_devices ORDER BY id').all(),
     monitors: db.prepare('SELECT * FROM monitors ORDER BY id').all(),
+    schedule: db.prepare('SELECT * FROM schedule ORDER BY day, start_time, id').all(),
+    grade_items: db.prepare('SELECT * FROM grade_items ORDER BY subject_id, term, id').all(),
     settings: getSettings(),
   }
 }
@@ -250,7 +301,7 @@ export function restore(data) {
   const applied = db.prepare("SELECT key, value FROM settings WHERE key LIKE 'migration_%' OR key LIKE 'telegram%' OR key LIKE 'moodle%' OR key LIKE 'netscan%'").all()
   db.exec('BEGIN')
   try {
-    for (const t of ['sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings', 'snippets', 'wol_devices', 'network_devices', 'monitors']) db.exec(`DELETE FROM ${t}`)
+    for (const t of ['grade_items', 'schedule', 'sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings', 'snippets', 'wol_devices', 'network_devices', 'monitors']) db.exec(`DELETE FROM ${t}`)
     const keep = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
     for (const m of applied) keep.run(m.key, m.value)
     const ins = (table, cols, rows) => {
@@ -265,6 +316,8 @@ export function restore(data) {
     ins('vm_meta', ['vmid', 'alias', 'purpose', 'subject_id', 'notes', 'favorite'], data.vm_meta)
     ins('snippets', ['id', ...TABLES.snippets, 'created_at'], data.snippets)
     ins('wol_devices', ['id', ...TABLES.wol_devices, 'created_at'], data.wol_devices)
+    ins('schedule', ['id', ...TABLES.schedule, 'created_at'], data.schedule)
+    ins('grade_items', ['id', ...TABLES.grade_items, 'created_at'], data.grade_items)
     ins('monitors', ['id', 'name', 'type', 'target', 'port', 'query', 'record_type', 'expected', 'status_codes', 'ignore_tls', 'interval_sec', 'timeout_ms', 'retries', 'notify', 'enabled', 'created_at'], data.monitors)
     ins('network_devices', ['id', 'mac', 'ip', 'hostname', 'vendor', 'name', 'kind', 'notes', 'vmid', 'known', 'online', 'first_seen', 'last_seen'], data.network_devices)
     setSettings(data.settings || {})

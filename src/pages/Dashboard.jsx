@@ -10,6 +10,7 @@ import { api, daysUntil, dueLabel, formatBytes, formatDate, formatMinutes, forma
 import { useTimer } from '../timer.jsx'
 import { useNav } from '../nav.jsx'
 import { getColor } from '../icons.js'
+import { classStatus, dayOf, span, toMin } from '../school.js'
 
 const DAY = 86400000
 
@@ -82,6 +83,56 @@ function ServicesCard() {
             ))}
           </ul>
         )}
+      </button>
+    </GlassCard>
+  )
+}
+
+/** Today's classes: which one is on now and which is next (only if you've filled in the timetable). */
+function TodayClasses() {
+  const { data } = useData()
+  const { subjectById } = useLookups()
+  const { navigate } = useNav()
+  const [now, setNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 30000)
+    return () => clearInterval(id)
+  }, [])
+  const schedule = data.schedule || []
+  if (!schedule.length) return null
+  const st = classStatus(schedule, now)
+  const info = (c) => {
+    const s = c.subject_id ? subjectById.get(c.subject_id) : null
+    return { name: s ? s.name : c.label || 'Clase', color: s ? getColor(s.color).color : '#94a3b8' }
+  }
+  const list = st.today.length && (st.current || st.next) ? st.today : st.nextDay?.classes || []
+  const title = st.today.length && (st.current || st.next) ? 'Hoy en clase' : st.nextDay ? (st.nextDay.inDays === 1 ? 'Mañana en clase' : `El ${dayOf(st.nextDay.day).label.toLowerCase()}`) : 'Clases'
+  return (
+    <GlassCard delay={0.2} className="self-start p-5">
+      <button onClick={() => navigate('horario')} className="w-full text-left">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="flex items-center gap-2 text-[14px] font-semibold text-slate-900"><CalendarClock size={15} className="text-indigo-500" /> {title}</h3>
+          {st.current ? (
+            <span className="text-[11px] font-semibold text-indigo-600">quedan {span(toMin(st.current.end_time) - st.minutes)}</span>
+          ) : st.next ? (
+            <span className="text-[11px] text-slate-500">la siguiente en {span(toMin(st.next.start_time) - st.minutes)}</span>
+          ) : null}
+        </div>
+        <ul className="space-y-1">
+          {list.map((c) => {
+            const e = info(c)
+            const live = st.current?.id === c.id
+            const past = list === st.today && toMin(c.end_time) <= st.minutes
+            return (
+              <li key={c.id} className={`flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[12px] ${live ? 'bg-indigo-50' : ''} ${past ? 'opacity-45' : ''}`}>
+                <span className="w-10 shrink-0 tabular-nums text-slate-500">{c.start_time}</span>
+                <span className="h-4 w-1 shrink-0 rounded-full" style={{ backgroundColor: e.color }} />
+                <span className={`min-w-0 flex-1 truncate ${live ? 'font-semibold text-indigo-700' : 'text-slate-700'}`}>{e.name}</span>
+                {c.room && <span className="shrink-0 text-[11px] text-slate-400">{c.room}</span>}
+              </li>
+            )
+          })}
+        </ul>
       </button>
     </GlassCard>
   )
@@ -353,6 +404,7 @@ export default function Dashboard() {
       </div>
 
       <div className="grid grid-cols-1 content-start gap-5 lg:grid-cols-2 xl:col-span-4 xl:grid-cols-1">
+        <TodayClasses />
         <ServerMonitor />
         <ServicesCard />
         <Upcoming />

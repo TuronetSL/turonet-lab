@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CalendarDays, FlaskConical, GraduationCap, LayoutGrid, ListTodo, NotebookPen, Server, Settings, Timer, Wrench } from 'lucide-react'
+import { CalendarClock, CalendarDays, FlaskConical, GraduationCap, LayoutGrid, ListTodo, NotebookPen, Server, Settings, Timer, Wrench } from 'lucide-react'
 import { useNav } from '../nav.jsx'
 import { daysUntil, isOpen, useData, useProxmox } from '../data.jsx'
 import { useTimer } from '../timer.jsx'
@@ -11,6 +11,7 @@ export const NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
   { id: 'maquinas', label: 'Máquinas', icon: Server },
   { id: 'asignaturas', label: 'Asignaturas', icon: GraduationCap },
+  { id: 'horario', label: 'Horario y notas', icon: CalendarClock },
   { id: 'tareas', label: 'Tareas y exámenes', icon: ListTodo },
   { id: 'calendario', label: 'Calendario', icon: CalendarDays },
   { id: 'apuntes', label: 'Apuntes', icon: NotebookPen },

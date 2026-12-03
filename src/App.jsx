@@ -13,6 +13,7 @@ import Dashboard from './pages/Dashboard.jsx'
 import Machines from './pages/Machines.jsx'
 import Subjects from './pages/Subjects.jsx'
 import Tasks from './pages/Tasks.jsx'
+import Schedule from './pages/Schedule.jsx'
 import Calendar from './pages/Calendar.jsx'
 import Notes from './pages/Notes.jsx'
 import Study from './pages/Study.jsx'
@@ -25,7 +26,7 @@ import WakeOnLan from './pages/tools/WakeOnLan.jsx'
 import NetInventory from './pages/tools/NetInventory.jsx'
 import Monitor from './pages/tools/Monitor.jsx'
 
-const PAGES = { dashboard: Dashboard, maquinas: Machines, asignaturas: Subjects, tareas: Tasks, calendario: Calendar, apuntes: Notes, estudio: Study, ajustes: Settings, subredes: Subnets, conversor: BaseConverter, diagnostico: NetDiag, inventario: NetInventory, monitor: Monitor, chuletas: Cheatsheets, wol: WakeOnLan }
+const PAGES = { dashboard: Dashboard, maquinas: Machines, asignaturas: Subjects, horario: Schedule, tareas: Tasks, calendario: Calendar, apuntes: Notes, estudio: Study, ajustes: Settings, subredes: Subnets, conversor: BaseConverter, diagnostico: NetDiag, inventario: NetInventory, monitor: Monitor, chuletas: Cheatsheets, wol: WakeOnLan }
 
 /** If a page crashes, show the error there instead of leaving the whole panel blank. */
 class PageErrorBoundary extends Component {

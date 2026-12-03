@@ -4,6 +4,7 @@ Panel personal para estudiar 1º de ASIR y controlar tu homelab de Proxmox desde
 
 - **Máquinas**: tus VMs y contenedores LXC en tiempo real (CPU, RAM, IP, tiempo encendidas), botones para encender, apagar y reiniciar, y gráficas históricas (CPU, RAM, red y disco de la última hora, 24 h, 7 días, 30 días o 1 año) de cada máquina y del servidor.
 - **Asignaturas**: módulos y temas, con tu progreso.
+- **Horario y notas**: tu horario semanal (qué clase toca ahora y la siguiente, también en el Dashboard) y tus notas por evaluación con sus porcentajes: media, nota final y lo que te falta para aprobar.
 - **Tareas y exámenes**: tablero con arrastrar y soltar. Cada práctica se puede vincular a la VM donde la haces.
 - **Apuntes**: procedimientos con comandos y bloques de código copiables.
 - **Estudio**: temporizador pomodoro y estadísticas de horas.
@@ -290,9 +291,9 @@ server/
   monitor.js   Monitor de servicios: comprobaciones, historial, caídas y avisos
 src/
   data.jsx     Llamadas a la API y estado compartido
-  pages/       Dashboard, Máquinas, Asignaturas, Tareas, Apuntes, Estudio, Ajustes
+  pages/       Dashboard, Máquinas, Asignaturas, Horario y notas, Tareas, Apuntes, Estudio, Ajustes
   components/  Componentes reutilizables (tarjetas, modales, gráficos…)
 ```
 
-Tablas: `subjects` → `topics` (1:N, borrado en cascada) · `tasks` (FK a subjects, topics y VMID) · `notes` · `sessions` · `vm_meta` (tus notas por VMID) · `snippets` (tus comandos) · `wol_devices` · `network_devices` (inventario de red) · `monitors`, `monitor_checks`, `monitor_incidents` (monitor de servicios) · `settings` (clave/valor).
+Tablas: `subjects` → `topics` (1:N, borrado en cascada) · `tasks` (FK a subjects, topics y VMID) · `notes` · `sessions` · `vm_meta` (tus notas por VMID) · `schedule` (horario) · `grade_items` (notas por evaluación, opcionalmente vinculadas a una tarea) · `snippets` (tus comandos) · `wol_devices` · `network_devices` (inventario de red) · `monitors`, `monitor_checks`, `monitor_incidents` (monitor de servicios) · `settings` (clave/valor).
 Ábrelas con `sqlite3 data/turonet-lab.db` o con DB Browser for SQLite: buen material para Gestión de Bases de Datos.

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CalendarDays, GraduationCap, LayoutGrid, ListTodo, MoreHorizontal, NotebookPen, Server, Settings, Timer, X } from 'lucide-react'
+import { CalendarClock, CalendarDays, GraduationCap, LayoutGrid, ListTodo, MoreHorizontal, NotebookPen, Server, Settings, Timer, X } from 'lucide-react'
 import { useNav } from '../nav.jsx'
 import { daysUntil, isOpen, useData } from '../data.jsx'
 import { useTimer } from '../timer.jsx'
@@ -15,6 +15,7 @@ const MAIN = [
 ]
 const MORE = [
   { id: 'asignaturas', label: 'Asignaturas', icon: GraduationCap },
+  { id: 'horario', label: 'Horario y notas', icon: CalendarClock },
   { id: 'apuntes', label: 'Apuntes', icon: NotebookPen },
   { id: 'estudio', label: 'Estudio', icon: Timer },
   { id: 'ajustes', label: 'Ajustes', icon: Settings },
