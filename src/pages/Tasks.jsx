@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { CalendarClock, Columns3, GraduationCap, List, ListTodo, Plus, Server, Timer, Trash2, Trophy } from 'lucide-react'
 import { GlassCard, PageTitle, Pill, formatNumber } from '../components/ui.jsx'
 import { Button, EmptyState, Field, IconButton, Input, Modal, SearchInput, Select, Textarea, td, th, useConfirm, useToast } from '../components/kit.jsx'
-import { MoodleBadge, PriorityPill, SubjectBadge, SubjectSelect, TaskStatusPill } from '../components/common.jsx'
+import { DoneCheck, isDone, MoodleBadge, PriorityPill, SubjectBadge, SubjectSelect, TaskStatusPill } from '../components/common.jsx'
 import { PRIORITIES, TASK_STATUSES, TASK_TYPES, daysUntil, dueLabel, formatDate, formatMinutes, statusOf, typeOf, useData, useLookups, useProxmox } from '../data.jsx'
 import { useNav } from '../nav.jsx'
 import { useTimer } from '../timer.jsx'
@@ -121,6 +121,7 @@ function TaskCard({ task, onOpen, onDragStart }) {
   const { vmMeta } = useLookups()
   const { vms } = useProxmox()
   const vm = vms.find((v) => v.vmid === task.vmid)
+  const done = isDone(task)
   return (
     <motion.div
       layout
@@ -131,15 +132,16 @@ function TaskCard({ task, onOpen, onDragStart }) {
       draggable
       onDragStart={(e) => onDragStart(e, task)}
       onClick={() => onOpen(task)}
-      className="cursor-grab rounded-2xl bg-white/85 p-3 shadow-sm ring-1 ring-white transition hover:shadow-md active:cursor-grabbing"
+      className={`cursor-grab rounded-2xl bg-white/85 p-3 shadow-sm ring-1 ring-white transition hover:shadow-md active:cursor-grabbing ${done ? 'opacity-70' : ''}`}
     >
       <div className="mb-1.5 flex items-center gap-1.5">
+        <DoneCheck task={task} size={18} />
         <SubjectBadge subjectId={task.subject_id} short />
         <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">{typeOf(task.type).label}</span>
         <MoodleBadge task={task} />
         {task.priority === 'alta' && <span className="ml-auto h-2 w-2 rounded-full bg-rose-500" title="Prioridad alta" />}
       </div>
-      <p className="text-[13px] font-semibold leading-snug text-slate-800">{task.title}</p>
+      <p className={`text-[13px] font-semibold leading-snug text-slate-800 ${done ? 'line-through decoration-emerald-500 decoration-2' : ''}`}>{task.title}</p>
       <div className="mt-2 flex items-center justify-between gap-2">
         <DueChip task={task} />
         {task.grade !== null && task.grade !== undefined && <Pill tone={task.grade >= 5 ? 'green' : 'red'}>{formatNumber(task.grade, 1)}</Pill>}
@@ -410,7 +412,15 @@ export default function Tasks({ params = {} }) {
                 <tbody>
                   {list.map((t) => (
                     <tr key={t.id} onClick={() => setEditing(t)} className="cursor-pointer border-b border-slate-50 hover:bg-white/60">
-                      <td className={td}><span className="block font-semibold text-slate-800">{t.title}</span><span className="text-[11px] text-slate-400">{typeOf(t.type).label}</span></td>
+                      <td className={td}>
+                        <div className="flex items-center gap-2.5">
+                          <DoneCheck task={t} size={18} />
+                          <span className={isDone(t) ? 'opacity-60' : ''}>
+                            <span className={`block font-semibold text-slate-800 ${isDone(t) ? 'line-through decoration-emerald-500 decoration-2' : ''}`}>{t.title}</span>
+                            <span className="text-[11px] text-slate-400">{typeOf(t.type).label}</span>
+                          </span>
+                        </div>
+                      </td>
                       <td className={td}><SubjectBadge subjectId={t.subject_id} short /></td>
                       <td className={td}><DueChip task={t} /></td>
                       <td className={td}><PriorityPill priority={t.priority} /></td>

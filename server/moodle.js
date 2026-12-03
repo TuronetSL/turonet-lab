@@ -123,6 +123,71 @@ export function createMoodle(env = process.env) {
   const configured = /^https?:\/\//i.test(url)
   let running = null
 
+  // ——— Optional: Moodle web services (the mobile app's API) to know what you've already submitted ———
+  const wsToken = (env.MOODLE_WS_TOKEN || '').trim()
+  const wsBase = (env.MOODLE_URL || (configured ? new URL(url).origin : '')).replace(/\/+$/, '')
+  const wsConfigured = /^[a-f0-9]{32}$/i.test(wsToken) && !!wsBase
+  let wsState = { ok: null, error: '', checkedAt: null }
+
+  async function ws(wsfunction, params = {}) {
+    const body = new URLSearchParams({ wstoken: wsToken, wsfunction, moodlewsrestformat: 'json' })
+    for (const [k, v] of Object.entries(params)) body.append(k, String(v))
+    const res = await fetch(`${wsBase}/webservice/rest/server.php`, { method: 'POST', body, signal: AbortSignal.timeout(20000) })
+    const data = await res.json().catch(() => null)
+    if (!data) throw new Error(`Moodle respondió ${res.status}`)
+    if (data.exception || data.errorcode) {
+      const msg = data.errorcode === 'invalidtoken' ? 'La clave de Moodle (MOODLE_WS_TOKEN) no es válida o ha caducado' : `Moodle: ${data.message || data.errorcode}`
+      throw Object.assign(new Error(msg), { code: data.errorcode })
+    }
+    return data
+  }
+
+  /** Is this Moodle calendar event (assignment / quiz) already done by you? Returns true, false or null (unknown). */
+  async function isSubmitted(eventId) {
+    const cache = readJSON('moodleEventModules', {})
+    let info = cache[eventId]
+    if (!info) {
+      const r = await ws('core_calendar_get_calendar_event_by_id', { eventid: eventId })
+      info = { mod: r?.event?.modulename || '', instance: r?.event?.instance || 0 }
+      cache[eventId] = info
+      write('moodleEventModules', cache)
+    }
+    if (info.mod === 'assign' && info.instance) {
+      const s = await ws('mod_assign_get_submission_status', { assignid: info.instance })
+      const st = s?.lastattempt?.submission?.status || s?.lastattempt?.teamsubmission?.status
+      return st === 'submitted'
+    }
+    if (info.mod === 'quiz' && info.instance) {
+      const a = await ws('mod_quiz_get_user_attempts', { quizid: info.instance, status: 'finished' })
+      return (a?.attempts || []).length > 0
+    }
+    return null // other activity types: we can't tell
+  }
+
+  /** Marks as "entregada" the Moodle tasks you've already submitted. Never un-marks anything. */
+  async function syncSubmissions() {
+    if (!wsConfigured) return { checked: 0, marked: 0 }
+    const pending = db.prepare("SELECT id, external_id, title FROM tasks WHERE source = 'moodle' AND status IN ('pendiente', 'en_curso') AND external_id IS NOT NULL").all()
+    const mark = db.prepare("UPDATE tasks SET status = 'entregada' WHERE id = ? AND status IN ('pendiente', 'en_curso')")
+    let marked = 0
+    const markedItems = []
+    try {
+      for (const t of pending) {
+        const eventId = Number(String(t.external_id).split('@')[0])
+        if (!Number.isInteger(eventId)) continue
+        if (await isSubmitted(eventId)) {
+          mark.run(t.id)
+          marked++
+          markedItems.push(t.title)
+        }
+      }
+      wsState = { ok: true, error: '', checkedAt: new Date().toISOString() }
+    } catch (e) {
+      wsState = { ok: false, error: e.name === 'TimeoutError' ? 'Moodle no responde (tiempo agotado)' : e.message, checkedAt: new Date().toISOString() }
+    }
+    return { checked: pending.length, marked, markedItems }
+  }
+
   function subjectFor(course, map, subjects) {
     if (Object.prototype.hasOwnProperty.call(map, course)) return map[course]
     return autoMatch(course, subjects)
@@ -205,10 +270,12 @@ export function createMoodle(env = process.env) {
         throw e
       }
 
+      const subs = await syncSubmissions()
+      result.submitted = subs.marked
       write(SETTING.courses, [...courses].sort())
       write(SETTING.lastSync, startedAt)
       write(SETTING.lastResult, { ok: true, ...result })
-      return { ok: true, ...result, newItems }
+      return { ok: true, ...result, newItems, submittedItems: subs.markedItems || [] }
     } catch (e) {
       const message = e.name === 'TimeoutError' ? 'Moodle no responde (tiempo agotado)' : e.message
       write(SETTING.lastSync, startedAt)
@@ -237,6 +304,7 @@ export function createMoodle(env = process.env) {
         lastSync: readJSON(SETTING.lastSync, null) || db.prepare('SELECT value FROM settings WHERE key = ?').get(SETTING.lastSync)?.value || null,
         lastResult: readJSON(SETTING.lastResult, null),
         imported: db.prepare("SELECT count(*) n FROM tasks WHERE source = 'moodle'").get().n,
+        submissions: { configured: wsConfigured, ...wsState },
         courses: courses.map((name) => {
           const manual = Object.prototype.hasOwnProperty.call(map, name)
           return { name, subject_id: manual ? map[name] : autoMatch(name, subjects), auto: !manual, tasks: counts[name] || 0 }

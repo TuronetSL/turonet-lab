@@ -213,6 +213,13 @@ Cómo funciona:
 - **Respeta tus cambios**: estado, tipo y título no se tocan. Si el profesor cambia la fecha en Moodle, se actualiza (salvo que la hayas movido tú).
 - Solo lee: nunca envía nada a Moodle. La URL se queda en el servidor y no llega al navegador.
 
+**Detectar lo que ya has entregado (opcional).** El calendario no dice si una tarea está entregada. Con la clave de la app de Moodle, el panel lo consulta en cada sincronización y marca como **entregadas** las tareas que ya subiste y los cuestionarios que ya hiciste (nunca desmarca nada):
+
+1. En Moodle: tu foto → **Preferencias** → **Claves de seguridad** → copia la clave de *Moodle mobile web service* (si no está, inicia sesión una vez en la app de Moodle del móvil).
+2. Añádela al `.env` como `MOODLE_WS_TOKEN=...` y reinicia.
+
+Sin la clave, marca las tareas a mano: con el círculo ✓ en la web o con el botón **✅ Hecha** del bot. Lo hecho se ve tachado y deja de contar como pendiente.
+
 ## 5. Avisos por Telegram (opcional)
 
 1. En Telegram, abre **@BotFather**, envía `/newbot`, ponle un nombre y un usuario que acabe en `bot`.

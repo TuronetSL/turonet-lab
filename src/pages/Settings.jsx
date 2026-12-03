@@ -217,6 +217,29 @@ function MoodleSection() {
               </ul>
             </div>
           )}
+          <div className={`rounded-2xl px-4 py-3 text-[12px] ${st.submissions?.configured ? (st.submissions.ok === false ? 'bg-rose-50' : 'bg-emerald-50') : 'bg-slate-50'}`}>
+            <p className="mb-1 flex items-center gap-2 font-semibold text-slate-800">
+              {st.submissions?.configured ? (st.submissions.ok === false ? <XCircle size={15} className="text-rose-600" /> : <CheckCircle2 size={15} className="text-emerald-600" />) : <GraduationCap size={15} className="text-slate-400" />}
+              Detectar lo que ya has entregado
+            </p>
+            {st.submissions?.configured ? (
+              <p className="text-slate-600">
+                {st.submissions.ok === false
+                  ? `Error: ${st.submissions.error}`
+                  : 'Activado: en cada sincronización, las tareas y cuestionarios que ya has entregado en Moodle se marcan solos como entregados.'}
+              </p>
+            ) : (
+              <div className="space-y-1 text-slate-600">
+                <p>El calendario no dice si ya entregaste una tarea. Para que se marque sola, añade la clave de la app de Moodle:</p>
+                <ol className="list-decimal space-y-0.5 pl-5">
+                  <li>En Moodle: tu foto → <b>Preferencias</b> → <b>Claves de seguridad</b>.</li>
+                  <li>Copia la <b>clave</b> de <i>Moodle mobile web service</i>. Si no aparece, inicia sesión una vez en la app de Moodle del móvil y vuelve a mirar.</li>
+                  <li>Ponla en el <code className="rounded bg-white px-1">.env</code> como <code className="rounded bg-white px-1">MOODLE_WS_TOKEN=…</code> y reinicia.</li>
+                </ol>
+                <p className="text-[11px] text-slate-500">Mientras tanto, puedes marcar las tareas como hechas con el círculo ✓ o con el botón del bot.</p>
+              </div>
+            )}
+          </div>
           <p className="text-[11px] leading-relaxed text-slate-500">
             Se sincroniza sola cada hora. Lo que tenga "examen", "prueba" o "parcial" en el título entra como examen. Tus cambios (estado, tipo, título) no se pisan; si el profesor cambia una fecha en Moodle, se actualiza aquí.
           </p>

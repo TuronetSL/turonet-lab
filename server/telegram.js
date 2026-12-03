@@ -48,12 +48,17 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
     return data.result
   }
 
-  async function send(text, to = chatId()) {
+  /** text can be a string or { text, keyboard } (keyboard = rows of inline buttons). */
+  async function send(msg, to = chatId()) {
     if (!configured || !to) return false
-    await callApi('sendMessage', { chat_id: to, text, parse_mode: 'HTML', disable_web_page_preview: true })
+    const { text, keyboard } = typeof msg === 'string' ? { text: msg } : msg
+    await callApi('sendMessage', {
+      chat_id: to, text, parse_mode: 'HTML', disable_web_page_preview: true,
+      ...(keyboard?.length ? { reply_markup: { inline_keyboard: keyboard } } : {}),
+    })
     return true
   }
-  const safeSend = (text) => send(text).catch((e) => console.log(`  Telegram: ${e.message}`))
+  const safeSend = (msg) => send(msg).catch((e) => console.log(`  Telegram: ${e.message}`))
 
   // ——— Dates in the student's time zone ———
   const ymd = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
@@ -66,35 +71,72 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
   const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00Z`) - new Date(`${a}T12:00:00Z`)) / 86400000)
 
   // ——— Message builders (read straight from SQLite) ———
+  /** Tasks due between two dates; includes the ones already done (they're shown crossed out). */
   const tasksBetween = (from, to) =>
     db.prepare(
-      `SELECT t.title, t.type, t.due_date, t.source, s.code FROM tasks t LEFT JOIN subjects s ON s.id = t.subject_id
-       WHERE ${OPEN.replace(/status/g, 't.status')} AND t.due_date BETWEEN ? AND ? ORDER BY t.due_date, (t.type = 'examen') DESC`,
+      `SELECT t.id, t.title, t.type, t.status, t.due_date, t.source, s.code FROM tasks t LEFT JOIN subjects s ON s.id = t.subject_id
+       WHERE t.due_date BETWEEN ? AND ? ORDER BY t.due_date, (t.status IN ('entregada', 'calificada')), (t.type = 'examen') DESC`,
     ).all(from, to)
-  const line = (t, withDate = false) =>
-    `${t.type === 'examen' ? '🎓' : '•'} ${t.code ? `<b>${esc(t.code)}</b> · ` : ''}${esc(t.title)}${withDate ? ` <i>(${nice(t.due_date)})</i>` : ''}`
+  const isOpenTask = (t) => t.status === 'pendiente' || t.status === 'en_curso'
+  const line = (t, withDate = false) => {
+    const body = `${t.code ? `<b>${esc(t.code)}</b> · ` : ''}${esc(t.title)}`
+    const date = withDate ? ` <i>(${nice(t.due_date)})</i>` : ''
+    return isOpenTask(t) ? `${t.type === 'examen' ? '🎓' : '•'} ${body}${date}` : `✅ <s>${body}</s>${date}`
+  }
+  /** One "✅ Hecha" button per pending task (max 8). view: 'd' = /hoy, 'w' = /semana (to refresh the right message). */
+  const doneButtons = (list, view) =>
+    list
+      .filter(isOpenTask)
+      .slice(0, 8)
+      .map((t) => [{ text: `✅ Hecha: ${t.title.length > 34 ? `${t.title.slice(0, 33)}…` : t.title}`, callback_data: `done:${t.id}:${view}` }])
 
   function digest({ greeting = true } = {}) {
     const today = ymd()
     const name = (getSettings().userName || '').split(' ')[0]
     const todayList = tasksBetween(today, today)
     const tomorrow = tasksBetween(addDays(today, 1), addDays(today, 1))
-    const exams = tasksBetween(addDays(today, 2), addDays(today, 7)).filter((t) => t.type === 'examen')
+    const exams = tasksBetween(addDays(today, 2), addDays(today, 7)).filter((t) => t.type === 'examen' && isOpenTask(t))
     const overdue = db.prepare(`SELECT count(*) n FROM tasks WHERE ${OPEN} AND due_date < ?`).get(today).n
     const parts = []
     if (greeting) parts.push(`☀️ <b>Buenos días${name ? `, ${esc(name)}` : ''}</b> — ${nice(today)}`)
-    parts.push(todayList.length ? `\n<b>Para hoy</b>\n${todayList.map((t) => line(t)).join('\n')}` : '\n✅ Hoy no tienes entregas.')
+    if (!todayList.length) parts.push('\n✅ Hoy no tienes entregas.')
+    else {
+      const allDone = todayList.every((t) => !isOpenTask(t))
+      parts.push(`\n<b>Para hoy</b>${allDone ? ' — ¡todo hecho! 🎉' : ''}\n${todayList.map((t) => line(t)).join('\n')}`)
+    }
     if (tomorrow.length) parts.push(`\n<b>Para mañana</b>\n${tomorrow.map((t) => line(t)).join('\n')}`)
     if (exams.length) parts.push(`\n<b>Exámenes esta semana</b>\n${exams.map((t) => `🎓 <b>${esc(t.code || '')}</b> ${esc(t.title)} — en ${daysBetween(today, t.due_date)} días (${nice(t.due_date)})`).join('\n')}`)
     if (overdue) parts.push(`\n⚠️ Tienes <b>${overdue}</b> entrega${overdue === 1 ? '' : 's'} fuera de plazo.`)
-    return parts.join('\n')
+    return { text: parts.join('\n'), keyboard: doneButtons([...todayList, ...tomorrow], 'd') }
   }
 
   function week() {
     const today = ymd()
     const list = tasksBetween(today, addDays(today, 6))
-    if (!list.length) return '📅 <b>Próximos 7 días</b>\n\nNada pendiente. 🎉'
-    return `📅 <b>Próximos 7 días</b>\n\n${list.map((t) => line(t, true)).join('\n')}`
+    if (!list.length) return { text: '📅 <b>Próximos 7 días</b>\n\nNada pendiente. 🎉' }
+    const pending = list.filter(isOpenTask).length
+    return {
+      text: `📅 <b>Próximos 7 días</b> — ${pending ? `${pending} por hacer` : 'todo hecho 🎉'}\n\n${list.map((t) => line(t, true)).join('\n')}`,
+      keyboard: doneButtons(list, 'w'),
+    }
+  }
+
+  /** "✅ Hecha" button pressed: mark the task as done and refresh the message it came from. */
+  async function handleCallback(q) {
+    const from = String(q.message?.chat?.id ?? '')
+    const answer = (text) => callApi('answerCallbackQuery', { callback_query_id: q.id, text }).catch(() => {})
+    if (from !== chatId()) return answer('Este bot es privado')
+    const [action, idStr, view] = String(q.data || '').split(':')
+    if (action !== 'done') return answer('')
+    const task = db.prepare('SELECT id, title, status FROM tasks WHERE id = ?').get(Number(idStr))
+    if (!task) return answer('Esa tarea ya no existe')
+    if (isOpenTask(task)) db.prepare("UPDATE tasks SET status = 'entregada' WHERE id = ?").run(task.id)
+    await answer(`✅ ${task.title.slice(0, 60)} — hecha`)
+    const fresh = view === 'w' ? week() : digest({ greeting: false })
+    await callApi('editMessageText', {
+      chat_id: from, message_id: q.message.message_id, text: fresh.text, parse_mode: 'HTML', disable_web_page_preview: true,
+      reply_markup: { inline_keyboard: fresh.keyboard || [] },
+    }).catch(() => {}) // "message is not modified" and similar are harmless
   }
 
   function examsMsg() {
@@ -172,10 +214,11 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
   async function poll() {
     while (!stopped) {
       try {
-        const updates = await callApi('getUpdates', { offset, timeout: 25, allowed_updates: ['message'] }, 35000)
+        const updates = await callApi('getUpdates', { offset, timeout: 25, allowed_updates: ['message', 'callback_query'] }, 35000)
         for (const u of updates) {
           offset = u.update_id + 1
           if (u.message) await handle(u.message).catch((e) => console.log(`  Telegram: ${e.message}`))
+          if (u.callback_query) await handleCallback(u.callback_query).catch((e) => console.log(`  Telegram: ${e.message}`))
         }
       } catch (e) {
         if (e.status === 401) {
@@ -303,14 +346,19 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
     },
     /** Called after each Moodle sync: tell about new, still-pending tasks. */
     async onMoodleSync(result) {
-      if (!prefs().moodle || !chatId() || !result?.newItems?.length) return
-      const items = result.newItems.filter((i) => !i.past)
-      if (!items.length) return
-      const shown = items.slice(0, 10)
-      const text = `📚 <b>Moodle: ${items.length} entrega${items.length === 1 ? ' nueva' : 's nuevas'}</b>\n\n${shown
-        .map((i) => `${i.type === 'examen' ? '🎓' : '•'} ${i.code ? `<b>${esc(i.code)}</b> · ` : ''}${esc(i.title)} <i>(${nice(i.due)})</i>`)
-        .join('\n')}${items.length > shown.length ? `\n… y ${items.length - shown.length} más` : ''}`
-      await safeSend(text)
+      if (!prefs().moodle || !chatId()) return
+      const items = (result?.newItems || []).filter((i) => !i.past)
+      if (items.length) {
+        const shown = items.slice(0, 10)
+        const text = `📚 <b>Moodle: ${items.length} entrega${items.length === 1 ? ' nueva' : 's nuevas'}</b>\n\n${shown
+          .map((i) => `${i.type === 'examen' ? '🎓' : '•'} ${i.code ? `<b>${esc(i.code)}</b> · ` : ''}${esc(i.title)} <i>(${nice(i.due)})</i>`)
+          .join('\n')}${items.length > shown.length ? `\n… y ${items.length - shown.length} más` : ''}`
+        await safeSend(text)
+      }
+      const done = result?.submittedItems || []
+      if (done.length) {
+        await safeSend(`✅ <b>Moodle: ${done.length === 1 ? 'tarea entregada' : `${done.length} tareas entregadas`}</b>\n\n${done.slice(0, 10).map((t) => `✅ <s>${esc(t)}</s>`).join('\n')}\n\nYa no aparecen como pendientes.`)
+      }
     },
   }
 }

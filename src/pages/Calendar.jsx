@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ChevronLeft, ChevronRight, FlaskConical, FolderKanban, GraduationCap, ListTodo, Plus, Timer } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CircleCheck, FlaskConical, FolderKanban, GraduationCap, ListTodo, Plus, Timer } from 'lucide-react'
 import { GlassCard, PageTitle, ease } from '../components/ui.jsx'
 import { Button, Drawer, Toggle, useToast } from '../components/kit.jsx'
 import { MoodleBadge, SubjectBadge, SubjectSelect, TaskStatusPill } from '../components/common.jsx'
@@ -26,7 +26,7 @@ function CalendarItem({ task, compact = false, onOpen, onDragStart }) {
   const color = getColor(s?.color).color
   const exam = task.type === 'examen'
   const done = isDone(task)
-  const Icon = TYPE_ICON[task.type] || ListTodo
+  const Icon = done ? CircleCheck : TYPE_ICON[task.type] || ListTodo
   const overdue = !done && task.due_date < keyOf(new Date())
 
   return (

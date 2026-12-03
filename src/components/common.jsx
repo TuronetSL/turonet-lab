@@ -1,7 +1,48 @@
+import { Check } from 'lucide-react'
 import { Pill, StatusDot } from './ui.jsx'
-import { Select } from './kit.jsx'
+import { Select, useToast } from './kit.jsx'
 import { getColor, getIcon } from '../icons.js'
-import { priorityOf, statusOf, useLookups } from '../data.jsx'
+import { priorityOf, statusOf, useData, useLookups } from '../data.jsx'
+
+export const isDone = (t) => t.status === 'entregada' || t.status === 'calificada'
+
+/** Round check to mark a task as done (entregada) or back to pending. */
+export function DoneCheck({ task, size = 20, onDark = false }) {
+  const { update } = useData()
+  const toast = useToast()
+  const done = isDone(task)
+  const toggle = async (e) => {
+    e.stopPropagation()
+    e.preventDefault()
+    if (task.status === 'calificada') return toast('Ya está calificada: cámbiala desde la tarea si hace falta', 'info')
+    try {
+      await update('tasks', task.id, { status: done ? 'pendiente' : 'entregada' })
+      toast(done ? `“${task.title}” vuelve a pendiente` : `✅ “${task.title}” hecha`, done ? 'info' : 'success')
+    } catch (err) {
+      toast(err.message, 'error')
+    }
+  }
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      onMouseDown={(e) => e.stopPropagation()}
+      draggable={false}
+      title={done ? 'Marcar como pendiente' : 'Marcar como hecha'}
+      aria-label={done ? 'Marcar como pendiente' : 'Marcar como hecha'}
+      className={`group/check flex shrink-0 items-center justify-center rounded-full border-2 transition ${
+        done
+          ? 'border-emerald-500 bg-emerald-500 text-white'
+          : onDark
+            ? 'border-white/60 text-transparent hover:border-white hover:text-white/80'
+            : 'border-slate-300 bg-white/70 text-transparent hover:border-emerald-500 hover:text-emerald-500'
+      }`}
+      style={{ width: size, height: size }}
+    >
+      <Check size={size * 0.62} strokeWidth={3} />
+    </button>
+  )
+}
 
 export function SubjectBadge({ subjectId, short = false }) {
   const { subjectById } = useLookups()

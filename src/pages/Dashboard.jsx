@@ -4,7 +4,7 @@ import { CalendarClock, ChevronRight, Clock, Flame, ListTodo, NotebookPen, Play,
 import { CountUp, GlassCard, PageTitle, Pill, StatusDot, ease, formatNumber } from '../components/ui.jsx'
 import { Button, IconButton } from '../components/kit.jsx'
 import { LiveLine, MiniBars, Sparkline } from '../components/charts.jsx'
-import { Bar, SubjectBadge, SubjectIcon } from '../components/common.jsx'
+import { Bar, DoneCheck, isDone, SubjectBadge, SubjectIcon } from '../components/common.jsx'
 import { SelfPill, usePowerAction, VmTypeIcon } from './Machines.jsx'
 import { daysUntil, dueLabel, formatBytes, formatDate, formatMinutes, formatUptime, isOpen, typeOf, useData, useLookups, useProxmox } from '../data.jsx'
 import { useTimer } from '../timer.jsx'
@@ -113,29 +113,36 @@ function ServerMonitor() {
 function Upcoming() {
   const { data } = useData()
   const { navigate } = useNav()
-  const list = data.tasks.filter((t) => isOpen(t)).sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999')).slice(0, 6)
+  // Pending ones, plus what you've already done this week (shown crossed out)
+  const list = data.tasks
+    .filter((t) => isOpen(t) || (isDone(t) && t.due_date && daysUntil(t.due_date) >= 0 && daysUntil(t.due_date) <= 7))
+    .sort((a, b) => (a.due_date || '9999').localeCompare(b.due_date || '9999'))
+    .slice(0, 7)
+  const pending = list.filter(isOpen).length
   return (
     <GlassCard delay={0.3} className="p-5">
       <div className="mb-4 flex items-center justify-between">
         <h3 className="flex items-center gap-2 text-[14px] font-semibold text-slate-900"><CalendarClock size={15} className="text-indigo-500" /> Próximas entregas</h3>
         <button onClick={() => navigate('tareas')} className="flex items-center gap-0.5 text-[11px] font-medium text-slate-500 hover:text-indigo-600">Ver todas <ChevronRight size={12} /></button>
       </div>
-      {list.length === 0 && <p className="rounded-xl bg-emerald-50 px-3 py-3 text-[12px] text-emerald-700">No tienes nada pendiente. ¡Bien!</p>}
+      {pending === 0 && <p className="mb-2 rounded-xl bg-emerald-50 px-3 py-3 text-[12px] text-emerald-700">No tienes nada pendiente. ¡Bien!</p>}
       <ul className="space-y-1">
         {list.map((t, i) => {
           const d = daysUntil(t.due_date)
+          const done = isDone(t)
           return (
-            <motion.li key={t.id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.35 + i * 0.06 }}>
-              <button onClick={() => navigate('tareas', { openId: t.id })} className="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-white/70">
-                <span className={`flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-xl text-[10px] font-semibold leading-none ${d === null ? 'bg-slate-100 text-slate-500' : d < 0 ? 'bg-rose-50 text-rose-600' : d <= 2 ? 'bg-amber-50 text-amber-600' : 'bg-indigo-50 text-indigo-600'}`}>
+            <motion.li key={t.id} layout initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.35 + i * 0.06 }}>
+              <div role="button" tabIndex={0} onClick={() => navigate('tareas', { openId: t.id })} onKeyDown={(e) => e.key === 'Enter' && navigate('tareas', { openId: t.id })} className="flex w-full cursor-pointer items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-white/70">
+                <DoneCheck task={t} />
+                <span className={`flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-xl text-[10px] font-semibold leading-none ${done ? 'bg-emerald-50 text-emerald-600' : d === null ? 'bg-slate-100 text-slate-500' : d < 0 ? 'bg-rose-50 text-rose-600' : d <= 2 ? 'bg-amber-50 text-amber-600' : 'bg-indigo-50 text-indigo-600'}`}>
                   {t.due_date ? <><span className="text-[14px]">{new Date(`${t.due_date}T12:00`).getDate()}</span>{formatDate(t.due_date, { month: 'short' }).replace('.', '')}</> : '—'}
                 </span>
-                <div className="min-w-0 flex-1 leading-tight">
-                  <p className="truncate text-[12px] font-semibold text-slate-800">{t.title}</p>
-                  <p className={`text-[11px] ${d !== null && d < 0 ? 'text-rose-500' : 'text-slate-500'}`}>{typeOf(t.type).label} · {dueLabel(t.due_date)}</p>
+                <div className={`min-w-0 flex-1 leading-tight ${done ? 'opacity-60' : ''}`}>
+                  <p className={`truncate text-[12px] font-semibold text-slate-800 ${done ? 'line-through decoration-emerald-500 decoration-2' : ''}`}>{t.title}</p>
+                  <p className={`text-[11px] ${done ? 'text-emerald-600' : d !== null && d < 0 ? 'text-rose-500' : 'text-slate-500'}`}>{typeOf(t.type).label} · {done ? 'Hecha' : dueLabel(t.due_date)}</p>
                 </div>
                 <SubjectBadge subjectId={t.subject_id} short />
-              </button>
+              </div>
             </motion.li>
           )
         })}
