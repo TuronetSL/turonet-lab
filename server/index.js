@@ -13,6 +13,7 @@ import { createTelegram } from './telegram.js'
 import * as net from './nettools.js'
 import { createNetscan } from './netscan.js'
 import { createMonitor } from './monitor.js'
+import * as netmap from './netmap.js'
 
 const app = express()
 const pve = createProxmox()
@@ -261,6 +262,27 @@ app.put('/api/netscan/config', wrap((req) => netscan.setConfig(req.body || {})))
 app.post('/api/netscan/known-all', wrap(() => netscan.markAllKnown()))
 app.put('/api/netscan/devices/:id', wrap((req) => netscan.updateDevice(idParam(req), req.body || {})))
 app.delete('/api/netscan/devices/:id', wrap((req) => netscan.removeDevice(idParam(req))))
+
+// ——— Network map (nodes are edited through /api/data/map_nodes) ———
+app.post('/api/netmap/generate', wrap(async () => {
+  let vms = []
+  try {
+    vms = (await pve.resources()).filter((r) => (r.type === 'qemu' || r.type === 'lxc') && !r.template)
+  } catch {
+    /* Proxmox unreachable: the map is built from the inventory alone */
+  }
+  let pveHost = null
+  try {
+    pveHost = pve.url ? new URL(pve.url).hostname : null
+  } catch {
+    /* demo mode */
+  }
+  const added = netmap.generateMap({ devices: netscan.status().devices, vms, pveHost, gateway: await netmap.defaultGateway() })
+  return { added, nodes: netmap.listNodes() }
+}))
+app.put('/api/netmap/positions', wrap((req) => netmap.savePositions(req.body?.positions)))
+app.post('/api/netmap/reset-layout', wrap(() => netmap.resetLayout()))
+app.post('/api/netmap/clear', wrap(() => netmap.clearMap()))
 
 // ——— Service monitor ———
 app.get('/api/monitors', wrap(() => monitor.list()))

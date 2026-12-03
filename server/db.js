@@ -108,6 +108,21 @@ CREATE TABLE IF NOT EXISTS grade_items (
   task_id     INTEGER REFERENCES tasks(id) ON DELETE SET NULL,
   created_at  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
+-- Mapa de red editable. parent_id = a qué está conectado; device_id / vmid le dan el estado (encendido/apagado)
+CREATE TABLE IF NOT EXISTS map_nodes (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  label       TEXT NOT NULL,
+  kind        TEXT DEFAULT 'unknown',
+  ip          TEXT,
+  parent_id   INTEGER REFERENCES map_nodes(id) ON DELETE SET NULL,
+  device_id   INTEGER,
+  vmid        INTEGER,
+  link        TEXT DEFAULT 'cable',
+  x           REAL,
+  y           REAL,
+  notes       TEXT,
+  created_at  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
 -- Equipos vistos en tu red (Herramientas → Inventario de red). Uno por MAC.
 CREATE TABLE IF NOT EXISTS network_devices (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -192,13 +207,31 @@ export const TABLES = {
   wol_devices: ['name', 'mac', 'broadcast', 'host'],
   schedule: ['subject_id', 'label', 'day', 'start_time', 'end_time', 'room'],
   grade_items: ['subject_id', 'term', 'name', 'weight', 'grade', 'task_id'],
+  map_nodes: ['label', 'kind', 'ip', 'parent_id', 'device_id', 'vmid', 'link', 'x', 'y', 'notes'],
 }
+
+export const MAP_KINDS = ['internet', 'router', 'switch', 'ap', 'firewall', 'proxmox', 'server', 'vm', 'pc', 'phone', 'tv', 'printer', 'iot', 'raspberry', 'unknown']
+export const LINK_TYPES = ['cable', 'wifi', 'virtual']
 
 const bad = (msg) => Object.assign(new Error(msg), { status: 400 })
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/
 const isNum = (v) => v === null || v === undefined || v === '' || Number.isFinite(Number(v))
 /** Extra checks for tables whose rows the database alone can't validate. Gets the row as it will be saved. */
 const VALIDATE = {
+  map_nodes(r) {
+    if (!String(r.label || '').trim()) throw bad('Ponle un nombre')
+    if (r.kind != null && !MAP_KINDS.includes(r.kind)) throw bad('Tipo de equipo no válido')
+    if (r.link != null && !LINK_TYPES.includes(r.link)) throw bad('Tipo de conexión no válido')
+    if (r.ip && !/^[\w.:-]{1,253}$/.test(r.ip)) throw bad('IP o nombre no válido')
+    if (r.parent_id != null && r.parent_id !== '') {
+      const parent = Number(r.parent_id)
+      if (!get('map_nodes', parent)) throw bad('El equipo al que lo conectas no existe')
+      // Connecting a node to itself or to one of its own descendants would make a loop
+      for (let p = parent, n = 0; p != null && n < 1000; p = get('map_nodes', p)?.parent_id, n++) {
+        if (r.id != null && p === r.id) throw bad('No puedes conectarlo a sí mismo ni a un equipo que cuelga de él')
+      }
+    }
+  },
   schedule(r) {
     if (!r.subject_id && !String(r.label || '').trim()) throw bad('Elige una asignatura o escribe un nombre')
     if (!(Number(r.day) >= 1 && Number(r.day) <= 7)) throw bad('Día no válido')
@@ -249,6 +282,8 @@ export function update(table, id, body) {
 }
 
 export function remove(table, id) {
+  // A node of the network map that goes away leaves its children connected to its own parent
+  if (table === 'map_nodes') db.prepare('UPDATE map_nodes SET parent_id = (SELECT parent_id FROM map_nodes WHERE id = ?) WHERE parent_id = ?').run(id, id)
   return db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id).changes > 0
 }
 
@@ -290,6 +325,7 @@ export function snapshot() {
     monitors: db.prepare('SELECT * FROM monitors ORDER BY id').all(),
     schedule: db.prepare('SELECT * FROM schedule ORDER BY day, start_time, id').all(),
     grade_items: db.prepare('SELECT * FROM grade_items ORDER BY subject_id, term, id').all(),
+    map_nodes: db.prepare('SELECT * FROM map_nodes ORDER BY id').all(),
     settings: getSettings(),
   }
 }
@@ -301,7 +337,8 @@ export function restore(data) {
   const applied = db.prepare("SELECT key, value FROM settings WHERE key LIKE 'migration_%' OR key LIKE 'telegram%' OR key LIKE 'moodle%' OR key LIKE 'netscan%'").all()
   db.exec('BEGIN')
   try {
-    for (const t of ['grade_items', 'schedule', 'sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings', 'snippets', 'wol_devices', 'network_devices', 'monitors']) db.exec(`DELETE FROM ${t}`)
+    db.exec('UPDATE map_nodes SET parent_id = NULL')
+    for (const t of ['map_nodes', 'grade_items', 'schedule', 'sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings', 'snippets', 'wol_devices', 'network_devices', 'monitors']) db.exec(`DELETE FROM ${t}`)
     const keep = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
     for (const m of applied) keep.run(m.key, m.value)
     const ins = (table, cols, rows) => {
@@ -320,6 +357,10 @@ export function restore(data) {
     ins('grade_items', ['id', ...TABLES.grade_items, 'created_at'], data.grade_items)
     ins('monitors', ['id', 'name', 'type', 'target', 'port', 'query', 'record_type', 'expected', 'status_codes', 'ignore_tls', 'interval_sec', 'timeout_ms', 'retries', 'notify', 'enabled', 'created_at'], data.monitors)
     ins('network_devices', ['id', 'mac', 'ip', 'hostname', 'vendor', 'name', 'kind', 'notes', 'vmid', 'known', 'online', 'first_seen', 'last_seen'], data.network_devices)
+    // Map nodes go in without their connections first (a parent may come later in the list), then the connections
+    ins('map_nodes', ['id', 'label', 'kind', 'ip', 'device_id', 'vmid', 'link', 'x', 'y', 'notes', 'created_at'], data.map_nodes)
+    const setParent = db.prepare('UPDATE map_nodes SET parent_id = ? WHERE id = ?')
+    for (const n of data.map_nodes || []) if (n.parent_id != null) setParent.run(n.parent_id, n.id)
     setSettings(data.settings || {})
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('seeded', '1')").run()
     db.exec('COMMIT')

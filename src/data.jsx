@@ -146,7 +146,7 @@ export function DataProvider({ children }) {
       async remove(table, id) {
         await api('DELETE', `/data/${table}/${id}`)
         // The database cascades / nulls related rows, so reload to stay in sync
-        if (table === 'subjects' || table === 'topics') await reload()
+        if (table === 'subjects' || table === 'topics' || table === 'map_nodes') await reload()
         else setData((d) => ({ ...d, [table]: d[table].filter((x) => x.id !== id) }))
       },
       async saveVmMeta(vmid, patch) {

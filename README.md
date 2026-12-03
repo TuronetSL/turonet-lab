@@ -247,6 +247,8 @@ En **Máquinas → (una máquina) → Snapshots** puedes crear un punto de resta
 
 - **Inventario de red**: el servidor hace ping a toda tu red (cada 15 min por defecto) y lee su tabla ARP, así que también ve los equipos que bloquean el ping. Muestra IP, MAC, fabricante y nombre (DNS inverso o NetBIOS). Le puedes poner nombre, tipo y notas a cada equipo. Si aparece uno desconocido, se marca como **Nuevo** y te avisa por Telegram (Ajustes → Avisos por Telegram). El primer escaneo da todo por conocido. La lista de fabricantes (de Wireshark, unos 3 MB) se descarga en `data/manuf.txt` y se renueva cada 60 días. Los móviles suelen usar una **MAC privada** (aleatoria), que no dice el fabricante y puede cambiar.
 
+- **Mapa de red**: un esquema de tu red que puedes editar. **Generar desde el inventario** lo monta solo: Internet, el router (la puerta de enlace del servidor), el servidor Proxmox con sus VMs y contenedores, y el resto de equipos del inventario. Después lo cambias a tu gusto: arrastra los equipos, pulsa uno para editarlo (nombre, tipo, IP, a qué está conectado, si es por cable, Wi-Fi o virtual), añade lo que el inventario no ve (switches, puntos de acceso…) o quítalo. Cada equipo vinculado al inventario o a una VM se ve encendido o apagado. **Completar desde el inventario** añade solo lo que falte; **Ordenar automáticamente** vuelve a colocarlo todo.
+
 - **Diagnóstico de red**: el ping, el escaneo de puertos, las consultas DNS y el traceroute se lanzan **desde el servidor** (el contenedor), no desde tu navegador. `install.sh` instala `ping` y `traceroute` y permite el ping al usuario del servicio. Úsalo solo con equipos de tu red.
 - **Wake-on-LAN**: guarda tus equipos (nombre, MAC, broadcast) y enciéndelos con un clic. El equipo debe tener WoL activado en la BIOS y en la tarjeta de red, y estar en la misma red que el contenedor (o indica el broadcast de su red).
 
@@ -288,6 +290,7 @@ server/
   proxmox.js   Cliente de la API de Proxmox + modo demo
   nettools.js  Ping, puertos, DNS, traceroute y Wake-on-LAN
   netscan.js   Inventario de red: barrido, ARP, fabricantes y avisos
+  netmap.js    Mapa de red: generarlo desde el inventario y Proxmox, posiciones
   monitor.js   Monitor de servicios: comprobaciones, historial, caídas y avisos
 src/
   data.jsx     Llamadas a la API y estado compartido
@@ -295,5 +298,5 @@ src/
   components/  Componentes reutilizables (tarjetas, modales, gráficos…)
 ```
 
-Tablas: `subjects` → `topics` (1:N, borrado en cascada) · `tasks` (FK a subjects, topics y VMID) · `notes` · `sessions` · `vm_meta` (tus notas por VMID) · `schedule` (horario) · `grade_items` (notas por evaluación, opcionalmente vinculadas a una tarea) · `snippets` (tus comandos) · `wol_devices` · `network_devices` (inventario de red) · `monitors`, `monitor_checks`, `monitor_incidents` (monitor de servicios) · `settings` (clave/valor).
+Tablas: `subjects` → `topics` (1:N, borrado en cascada) · `tasks` (FK a subjects, topics y VMID) · `notes` · `sessions` · `vm_meta` (tus notas por VMID) · `schedule` (horario) · `grade_items` (notas por evaluación, opcionalmente vinculadas a una tarea) · `snippets` (tus comandos) · `wol_devices` · `network_devices` (inventario de red) · `map_nodes` (mapa de red) · `monitors`, `monitor_checks`, `monitor_incidents` (monitor de servicios) · `settings` (clave/valor).
 Ábrelas con `sqlite3 data/turonet-lab.db` o con DB Browser for SQLite: buen material para Gestión de Bases de Datos.
