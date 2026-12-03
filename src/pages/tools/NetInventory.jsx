@@ -272,6 +272,12 @@ export default function NetInventory() {
         ))}
       </div>
 
+      {st.lastResult?.pingProblem && (
+        <p className="rounded-2xl bg-amber-50 px-4 py-3 text-[12px] text-amber-800">
+          {st.lastResult.pingProblem === 'missing' ? 'El comando ping no está instalado en el servidor' : 'El servidor no tiene permiso para hacer ping'}: el inventario
+          funciona igual (usa ARP), pero el ping de Diagnóstico de red fallará. Se arregla actualizando el panel con <span className="font-mono">deploy/update.sh</span>.
+        </p>
+      )}
       {st.lastError && (
         <p className="rounded-2xl bg-rose-50 px-4 py-3 text-[12px] text-rose-700">Último escaneo con error: {st.lastError}</p>
       )}

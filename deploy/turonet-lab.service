@@ -12,6 +12,8 @@ ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning --env-file=/opt/tu
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
+# Only extra permission: raw network sockets, for ping/traceroute (Diagnóstico e Inventario de red)
+AmbientCapabilities=CAP_NET_RAW
 Environment=NODE_ENV=production
 
 [Install]

@@ -120,13 +120,17 @@ export function vendorOf(mac) {
 }
 
 // ——— Discovery ———
+// Ping can fail for permission reasons (the service runs as a normal user): note why
+const PING_DENIED = /not permitted|permission denied|socket: |cap_net_raw|Operation not permitted/i
+
 function pingOnce(ip) {
   const args = isWindows ? ['-n', '1', '-w', '800', ip] : ['-c', '1', '-W', '1', '-n', ip]
   return new Promise((resolve) => {
-    execFile('ping', args, { timeout: 4000, windowsHide: true }, (err, stdout) => {
-      if (err?.code === 'ENOENT') return resolve(null)
+    execFile('ping', args, { timeout: 4000, windowsHide: true }, (err, stdout, stderr) => {
+      if (err?.code === 'ENOENT') return resolve('missing')
+      if (PING_DENIED.test(stderr || '')) return resolve('denied')
       // Windows answers "unreachable" with exit code 0, so look at the reply itself
-      resolve(/ttl[=:]/i.test(stdout || ''))
+      resolve(/ttl[=:]/i.test(stdout || '') ? 'up' : 'down')
     })
   })
 }
@@ -134,18 +138,41 @@ function pingOnce(ip) {
 async function pingSweep(ips, concurrency = 64) {
   const alive = new Set()
   let i = 0
+  let denied = false
   let missing = false
   const worker = async () => {
     while (i < ips.length) {
       const ip = ips[i++]
       const r = await pingOnce(ip)
-      if (r === null) missing = true
-      else if (r) alive.add(ip)
+      if (r === 'missing') missing = true
+      else if (r === 'denied') denied = true
+      else if (r === 'up') alive.add(ip)
     }
   }
   await Promise.all(Array.from({ length: Math.min(concurrency, ips.length) }, worker))
-  if (missing) throw Object.assign(new Error('El comando ping no está instalado en el servidor'), { status: 500 })
-  return alive
+  return { alive, pingOk: !missing && !denied, pingProblem: missing ? 'missing' : denied ? 'denied' : null }
+}
+
+/**
+ * Sends one tiny UDP packet to every address. It needs no permissions, and to send it the system has
+ * to ask on the LAN "who has this IP?" (ARP): every device that is on answers, even if it blocks ping.
+ */
+function udpProbe(ips) {
+  return new Promise((resolve) => {
+    const sock = dgram.createSocket('udp4')
+    sock.on('error', () => {})
+    const payload = Buffer.from([0])
+    let pending = ips.length
+    if (!pending) return resolve()
+    for (const ip of ips) {
+      sock.send(payload, 9, ip, () => {
+        if (--pending === 0) {
+          sock.close()
+          resolve()
+        }
+      })
+    }
+  })
 }
 
 const normMac = (m) => m.replace(/-/g, ':').toUpperCase()
@@ -166,7 +193,7 @@ function arpTable(alive = new Set()) {
             const m = line.match(/^(\S+) .*lladdr ([0-9a-f:]{17}) .*?(\w+)\s*$/i)
             if (!m) continue
             const [, ip, mac, st] = m
-            if (['REACHABLE', 'DELAY', 'PROBE', 'PERMANENT', 'NOARP'].includes(st) || alive.has(ip)) map.set(ip, normMac(mac))
+            if (['REACHABLE', 'PERMANENT', 'NOARP'].includes(st) || alive.has(ip)) map.set(ip, normMac(mac))
           }
           return resolve(map)
         }
@@ -327,7 +354,13 @@ export function createNetscan({ pve, onNewDevices }) {
     const started = Date.now()
 
     await ensureManuf()
-    const [alive, vms] = await Promise.all([pingSweep(ips), vmMacs()])
+    // UDP probe first (ARP for everyone), then ping. Entries the system already had as "stale" are
+    // re-checked by the kernel after ~5 s, so wait at least 6.5 s before reading the table.
+    const probed = Date.now()
+    await udpProbe(ips)
+    const [{ alive, pingOk, pingProblem }, vms] = await Promise.all([pingSweep(ips), vmMacs()])
+    const wait = 6500 - (Date.now() - probed)
+    if (!isWindows && wait > 0) await new Promise((r) => setTimeout(r, wait))
     const arp = await arpTable(alive)
 
     // Our own address doesn't appear in our ARP table
@@ -382,7 +415,7 @@ export function createNetscan({ pve, onNewDevices }) {
       throw e
     }
 
-    const result = { cidr: net.cidr, online: found.size, scanned: ips.length, newDevices: newOnes.length, ms: Date.now() - started, at: now }
+    const result = { cidr: net.cidr, online: found.size, scanned: ips.length, newDevices: newOnes.length, ms: Date.now() - started, at: now, pingOk, pingProblem }
     saveState({ lastScan: now, lastResult: result, lastError: null })
     if (newOnes.length && onNewDevices) onNewDevices(newOnes).catch(() => {})
     return result

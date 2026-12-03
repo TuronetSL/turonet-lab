@@ -71,7 +71,15 @@ if [ "$new_env" -eq 1 ]; then
   echo "    systemctl start turonet-lab"
 else
   systemctl restart turonet-lab
-  sleep 2
+  sleep 3
+  # Safety net: if this container doesn't allow the ping permission (CAP_NET_RAW), run without it
+  if ! systemctl is-active --quiet turonet-lab && grep -q '^AmbientCapabilities' /etc/systemd/system/turonet-lab.service; then
+    echo "    El servicio no arranca con permiso de ping; lo arranco sin él"
+    sed -i '/^AmbientCapabilities/d' /etc/systemd/system/turonet-lab.service
+    systemctl daemon-reload
+    systemctl restart turonet-lab
+    sleep 2
+  fi
   systemctl --no-pager --lines=5 status turonet-lab || true
 fi
 echo
