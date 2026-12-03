@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bot, CheckCircle2, Database, Download, Eraser, FlaskConical, GraduationCap, Loader2, RefreshCw, Save, Send, Server, Upload, User, XCircle } from 'lucide-react'
 import { GlassCard, PageTitle } from '../components/ui.jsx'
-import { Button, Field, Input, useConfirm, useToast } from '../components/kit.jsx'
+import { Button, Field, Input, Toggle, useConfirm, useToast } from '../components/kit.jsx'
 import { SubjectSelect } from '../components/common.jsx'
 import { api, useData, useProxmox } from '../data.jsx'
 
@@ -107,8 +107,8 @@ function TelegramSection() {
                 <input type="time" value={st.prefs.dailyTime} onChange={(e) => setPref({ dailyTime: e.target.value })} className="rounded-lg border border-slate-200 bg-white/80 px-2 py-1 font-mono text-[12px] text-slate-800" disabled={!st.prefs.daily} />
               </span>
             </div>
-            <Toggle size="sm" checked={st.prefs.moodle} onChange={(v) => setPref({ moodle: v })} label="Avisarme de tareas nuevas en Moodle" />
-            <Toggle size="sm" checked={st.prefs.vmAlerts} onChange={(v) => setPref({ vmAlerts: v })} label="Alertas si una máquina se apaga sola o se pierde Proxmox" />
+            <div><Toggle size="sm" checked={st.prefs.moodle} onChange={(v) => setPref({ moodle: v })} label="Avisarme de tareas nuevas en Moodle" /></div>
+            <div><Toggle size="sm" checked={st.prefs.vmAlerts} onChange={(v) => setPref({ vmAlerts: v })} label="Alertas si una máquina se apaga sola o se pierde Proxmox" /></div>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" icon={Send} onClick={() => run('digest', () => api('POST', '/telegram/digest'), 'Resumen enviado')} disabled={!!busy}>Enviar el resumen ahora</Button>

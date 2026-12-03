@@ -1,3 +1,4 @@
+import { Component } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import Sidebar from './components/Sidebar.jsx'
 import Topbar from './components/Topbar.jsx'
@@ -19,6 +20,31 @@ import Subnets from './pages/tools/Subnets.jsx'
 import BaseConverter from './pages/tools/BaseConverter.jsx'
 
 const PAGES = { dashboard: Dashboard, maquinas: Machines, asignaturas: Subjects, tareas: Tasks, calendario: Calendar, apuntes: Notes, estudio: Study, ajustes: Settings, subredes: Subnets, conversor: BaseConverter }
+
+/** If a page crashes, show the error there instead of leaving the whole panel blank. */
+class PageErrorBoundary extends Component {
+  state = { error: null }
+  static getDerivedStateFromError(error) {
+    return { error }
+  }
+  componentDidCatch(error, info) {
+    console.error('Error en la página:', error, info?.componentStack)
+  }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="glass mx-auto max-w-xl p-8 text-center">
+        <p className="text-[16px] font-semibold text-slate-900">Esta página ha fallado</p>
+        <p className="mt-2 text-[12px] text-slate-500">El resto del panel sigue funcionando. Detalle técnico:</p>
+        <pre className="mt-3 overflow-x-auto rounded-xl bg-slate-100 px-3 py-2 text-left font-mono text-[11px] text-rose-600">{String(this.state.error?.message || this.state.error)}</pre>
+        <div className="mt-4 flex justify-center gap-2">
+          <Button onClick={() => this.setState({ error: null })}>Reintentar</Button>
+          <Button variant="primary" onClick={() => window.location.reload()}>Recargar el panel</Button>
+        </div>
+      </div>
+    )
+  }
+}
 
 function Shell() {
   const { page, params, key } = useNav()
@@ -49,7 +75,9 @@ function Shell() {
               exit={{ opacity: 0, y: -10, filter: 'blur(10px)' }}
               transition={{ duration: 0.4, ease }}
             >
-              <Page params={params} />
+              <PageErrorBoundary key={page}>
+                <Page params={params} />
+              </PageErrorBoundary>
             </motion.div>
           </AnimatePresence>
         )}
