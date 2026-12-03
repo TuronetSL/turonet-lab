@@ -128,6 +128,16 @@ app.get('/api/proxmox/rrd/:node', wrap((req) => {
   const tf = ['hour', 'day', 'week'].includes(req.query.timeframe) ? req.query.timeframe : 'hour'
   return pve.rrd(req.params.node, tf)
 }))
+// History (CPU, RAM, network, disk) of the node or of one machine: hour, day, week, month or year
+const timeframeOf = (req) => (['hour', 'day', 'week', 'month', 'year'].includes(req.query.timeframe) ? req.query.timeframe : 'day')
+app.get('/api/proxmox/history/:node', wrap((req) => {
+  if (!validNode(req.params.node)) throw Object.assign(new Error('Nodo no válido'), { status: 400 })
+  return pve.history(req.params.node, null, null, timeframeOf(req))
+}))
+app.get('/api/proxmox/history/:node/:type/:vmid', wrap((req) => {
+  checkVmParams(req.params)
+  return pve.history(req.params.node, req.params.type, req.params.vmid, timeframeOf(req))
+}))
 app.get('/api/proxmox/ips/:node/:type/:vmid', wrap(async (req) => {
   checkVmParams(req.params)
   try {

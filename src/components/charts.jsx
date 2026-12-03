@@ -335,3 +335,127 @@ export function LiveLine({ data, color = '#5eead4', height = 90, min, max }) {
     </div>
   )
 }
+
+/**
+ * Line chart over time for historical data. points: [{ time (s), ...values }],
+ * series: [{ key, label, color }]. Missing values (null) leave a gap, e.g. while a machine was off.
+ * format(v) formats values (axis + tooltip); timeLabel(t) formats the time axis.
+ */
+export function TimeChart({ points, series, height = 150, format = (v) => formatNumber(v), timeLabel, yMax, area = true, bytes = false }) {
+  const [ref, width] = useMeasure()
+  const [hover, setHover] = useState(null)
+  const gid = useId()
+  const padL = 46
+  const padR = 8
+  const padT = 8
+  const padB = 22
+  const w = Math.max(width - padL - padR, 10)
+  const h = height - padT - padB
+  const n = points.length
+
+  const values = points.flatMap((p) => series.map((s) => p[s.key])).filter((v) => v != null)
+  const dataMax = values.length ? Math.max(...values) : 0
+  // Bytes: round the axis in 1024 steps (1 MB/s, not 977 KB/s)
+  const unit = bytes && dataMax > 0 ? Math.pow(1024, Math.floor(Math.log(dataMax) / Math.log(1024))) : 1
+  const top = yMax ?? niceMax(dataMax / unit) * unit
+  const x = (i) => padL + (n > 1 ? (i / (n - 1)) * w : w / 2)
+  const y = (v) => padT + (1 - Math.min(v, top) / (top || 1)) * h
+
+  // One path per run of consecutive values (a gap where data is missing)
+  const segments = (key) => {
+    const out = []
+    let cur = []
+    points.forEach((p, i) => {
+      if (p[key] == null) {
+        if (cur.length) out.push(cur)
+        cur = []
+      } else cur.push([x(i), y(p[key]), i])
+    })
+    if (cur.length) out.push(cur)
+    return out
+  }
+  const lineOf = (seg) => seg.map(([px, py], i) => `${i ? 'L' : 'M'} ${px},${py}`).join(' ')
+
+  const tickCount = Math.max(2, Math.min(6, Math.floor(w / 90)))
+  const xTicks = n > 1 ? Array.from({ length: tickCount }, (_, k) => Math.round((k / (tickCount - 1)) * (n - 1))) : []
+
+  const onMove = (e) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    const i = Math.round(((e.clientX - rect.left - padL) / w) * (n - 1))
+    setHover(i >= 0 && i < n ? i : null)
+  }
+
+  if (!n) return <div className="flex items-center justify-center text-[12px] text-slate-400" style={{ height }}>Sin datos</div>
+  const hp = hover != null ? points[hover] : null
+
+  return (
+    <div ref={ref} className="relative w-full select-none" style={{ height }}>
+      {width > 0 && (
+        <svg width={width} height={height} onMouseMove={onMove} onMouseLeave={() => setHover(null)} onTouchStart={(e) => onMove(e.touches[0] ? { currentTarget: e.currentTarget, clientX: e.touches[0].clientX } : e)} className="overflow-visible">
+          <defs>
+            {series.map((s, si) => (
+              <linearGradient key={si} id={`${gid}-${si}`} x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" stopColor={s.color} stopOpacity="0.25" />
+                <stop offset="100%" stopColor={s.color} stopOpacity="0" />
+              </linearGradient>
+            ))}
+          </defs>
+          {[0, 0.5, 1].map((t) => (
+            <g key={t}>
+              <line x1={padL} x2={padL + w} y1={padT + (1 - t) * h} y2={padT + (1 - t) * h} style={{ stroke: 'var(--chart-grid)' }} strokeDasharray="3 4" />
+              <text x={padL - 6} y={padT + (1 - t) * h + 3} textAnchor="end" className="fill-slate-400 text-[9px]">{format(top * t, true)}</text>
+            </g>
+          ))}
+          {xTicks.map((i, k) => (
+            <text key={k} x={x(i)} y={height - 6} textAnchor={k === 0 ? 'start' : k === xTicks.length - 1 ? 'end' : 'middle'} className="fill-slate-400 text-[9px]">
+              {timeLabel ? timeLabel(points[i].time) : ''}
+            </text>
+          ))}
+          {series.map((s, si) =>
+            segments(s.key).map((seg, gi) => (
+              <g key={`${si}-${gi}`}>
+                {area && si === 0 && seg.length > 1 && (
+                  <path d={`${lineOf(seg)} L ${seg[seg.length - 1][0]},${padT + h} L ${seg[0][0]},${padT + h} Z`} fill={`url(#${gid}-${si})`} />
+                )}
+                {seg.length === 1 ? (
+                  <circle cx={seg[0][0]} cy={seg[0][1]} r="1.5" fill={s.color} />
+                ) : (
+                  <path d={lineOf(seg)} fill="none" stroke={s.color} strokeWidth="1.75" strokeLinejoin="round" strokeLinecap="round" />
+                )}
+              </g>
+            )),
+          )}
+          {hp && (
+            <g>
+              <line x1={x(hover)} x2={x(hover)} y1={padT} y2={padT + h} stroke="#a5b4fc" strokeDasharray="2 3" />
+              {series.map((s, si) => (hp[s.key] == null ? null : <circle key={si} cx={x(hover)} cy={y(hp[s.key])} r="3.5" fill="white" stroke={s.color} strokeWidth="2" />))}
+            </g>
+          )}
+        </svg>
+      )}
+      {hp && width > 0 && (
+        <div
+          className="pointer-events-none absolute z-10 rounded-xl bg-slate-900 px-3 py-2 text-[11px] text-white shadow-xl"
+          style={{ left: Math.min(Math.max(x(hover) - 70, 0), width - 150), top: -4, minWidth: 140 }}
+        >
+          <div className="mb-1 font-medium text-slate-300">{new Date(hp.time * 1000).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>
+          {series.map((s) => (
+            <div key={s.key} className="flex items-center gap-2 whitespace-nowrap">
+              <span className="h-1.5 w-1.5 rounded-full" style={{ background: s.color }} />
+              {s.label}: <b>{hp[s.key] == null ? 'sin datos' : format(hp[s.key])}</b>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Round axis maximum (1, 2, 2.5, 5 × 10^n) above the data. */
+function niceMax(v) {
+  if (!v || v <= 0) return 1
+  const exp = Math.pow(10, Math.floor(Math.log10(v)))
+  const f = v / exp
+  const nice = f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10
+  return nice * exp
+}

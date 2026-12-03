@@ -2,8 +2,9 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Boxes, Cpu, ExternalLink, HardDrive, ListTodo, Loader2, MemoryStick, Monitor, NotebookPen, Pencil, Play, Power, PowerOff,
-  RotateCw, Server, Star, Clock, Zap, Copy, ShieldCheck, Camera, History, RotateCcw,
+  RotateCw, Server, Star, Clock, Zap, Copy, ShieldCheck, Camera, History, RotateCcw, LineChart, ChevronDown,
 } from 'lucide-react'
+import HistoryCharts from '../components/History.jsx'
 import { GlassCard, PageTitle, Pill, StatusDot, ease } from '../components/ui.jsx'
 import { ActionsMenu, Button, Drawer, EmptyState, Field, Input, SearchInput, Textarea, Toggle, useConfirm, useToast } from '../components/kit.jsx'
 import { Ring } from '../components/charts.jsx'
@@ -189,10 +190,12 @@ function VmCard({ vm, index, onOpen }) {
 }
 
 function NodeCard({ node, delay }) {
+  const [showHistory, setShowHistory] = useState(false)
   const memPct = node.maxmem ? node.mem / node.maxmem : 0
   const diskPct = node.maxdisk ? node.disk / node.maxdisk : 0
   return (
-    <GlassCard delay={delay} hover={false} className="flex flex-wrap items-center gap-5 p-5">
+    <GlassCard delay={delay} hover={false} className="p-5">
+    <div className="flex flex-wrap items-center gap-5">
       <div className="flex items-center gap-3">
         <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-[#24307a] to-[#141b4a] text-white shadow-md"><Server size={20} /></span>
         <div>
@@ -214,7 +217,20 @@ function NodeCard({ node, delay }) {
             </div>
           </div>
         ))}
+        <Button size="sm" icon={LineChart} onClick={() => setShowHistory((v) => !v)} aria-expanded={showHistory}>
+          Historial <ChevronDown size={12} className={`transition ${showHistory ? 'rotate-180' : ''}`} />
+        </Button>
       </div>
+    </div>
+      <AnimatePresence initial={false}>
+        {showHistory && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.25, ease }} className="overflow-hidden">
+            <div className="mt-5 border-t border-slate-100 pt-4">
+              <HistoryCharts node={node.node} wide />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </GlassCard>
   )
 }
@@ -448,6 +464,15 @@ function VmDrawer({ vmid, onClose }) {
           <div className="text-[12px] font-semibold"><VmIps vm={vm} /></div>
         </div>
       </div>
+
+      {!vm.template && (
+        <>
+          <h4 className="mb-3 flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wide text-slate-400"><LineChart size={13} /> Historial</h4>
+          <div className="mb-6">
+            <HistoryCharts node={vm.node} type={vm.type} vmid={vm.vmid} />
+          </div>
+        </>
+      )}
 
       <SnapshotsPanel vm={vm} />
 

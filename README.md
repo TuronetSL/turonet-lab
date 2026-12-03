@@ -2,7 +2,7 @@
 
 Panel personal para estudiar 1º de ASIR y controlar tu homelab de Proxmox desde el mismo sitio.
 
-- **Máquinas**: tus VMs y contenedores LXC en tiempo real (CPU, RAM, IP, tiempo encendidas) y botones para encender, apagar y reiniciar.
+- **Máquinas**: tus VMs y contenedores LXC en tiempo real (CPU, RAM, IP, tiempo encendidas), botones para encender, apagar y reiniciar, y gráficas históricas (CPU, RAM, red y disco de la última hora, 24 h, 7 días, 30 días o 1 año) de cada máquina y del servidor.
 - **Asignaturas**: módulos y temas, con tu progreso.
 - **Tareas y exámenes**: tablero con arrastrar y soltar. Cada práctica se puede vincular a la VM donde la haces.
 - **Apuntes**: procedimientos con comandos y bloques de código copiables.

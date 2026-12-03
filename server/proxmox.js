@@ -78,6 +78,15 @@ function createReal({ url, tokenId, secret, insecure }) {
         .filter((p) => p.cpu !== undefined)
         .map((p) => ({ time: p.time, cpu: p.cpu, mem: p.memtotal ? p.memused / p.memtotal : 0 }))
     },
+    /**
+     * History of a machine (type + vmid) or of the node itself (no type), as Proxmox stores it (RRD):
+     * about 70 points per timeframe. A machine that was off has no values (null) for those points.
+     */
+    async history(node, type, vmid, timeframe = 'day') {
+      const path = type ? `/nodes/${node}/${type}/${vmid}/rrddata` : `/nodes/${node}/rrddata`
+      const list = await call('GET', `${path}?timeframe=${timeframe}&cf=AVERAGE`)
+      return (list || []).map((p) => normalizePoint(p, !type))
+    },
     async ips(node, type, vmid) {
       if (type === 'lxc') {
         const ifaces = await call('GET', `/nodes/${node}/lxc/${vmid}/interfaces`)
@@ -142,6 +151,26 @@ function createReal({ url, tokenId, secret, insecure }) {
 function httpError(status, message) {
   return Object.assign(new Error(message), { status })
 }
+
+/** Same shape for node and machines: CPU 0–1, memory and disk in bytes, network/disk I/O in bytes per second. */
+function normalizePoint(p, isNode) {
+  const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+  return {
+    time: p.time,
+    cpu: num(p.cpu),
+    mem: num(isNode ? p.memused : p.mem),
+    maxmem: num(isNode ? p.memtotal : p.maxmem),
+    disk: num(isNode ? p.rootused : p.disk),
+    maxdisk: num(isNode ? p.roottotal : p.maxdisk),
+    netin: num(p.netin),
+    netout: num(p.netout),
+    diskread: num(p.diskread),
+    diskwrite: num(p.diskwrite),
+    iowait: isNode ? num(p.iowait) : null,
+  }
+}
+
+export const HISTORY_STEPS = { hour: 60, day: 1800, week: 10800, month: 43200, year: 604800 }
 
 // ——— Demo mode: a fake node "pve" with typical ASIR lab machines ———
 function createDemo() {
@@ -208,6 +237,43 @@ function createDemo() {
       tick()
       const memUsed = running().reduce((a, m) => a + m.maxmem * m.memFrac, 0) + 3.2 * GB
       return history.map((h) => ({ time: h.t, cpu: h.cpu, mem: memUsed / (64 * GB) }))
+    },
+    async history(_node, type, vmid, timeframe = 'day') {
+      // Plausible made-up history: a daily rhythm (busier in the afternoon) plus noise
+      const step = HISTORY_STEPS[timeframe] || 1800
+      const m = type ? machines.find((x) => x.vmid === Number(vmid)) : null
+      const seed = m ? m.vmid : 7
+      const end = Math.floor(now() / step) * step
+      const rnd = (i) => {
+        const x = Math.sin(i * 12.9898 + seed * 78.233) * 43758.5453
+        return x - Math.floor(x)
+      }
+      return Array.from({ length: 70 }, (_, k) => {
+        const time = end - (69 - k) * step
+        const hour = new Date(time * 1000).getHours() + new Date(time * 1000).getMinutes() / 60
+        const daily = 0.5 + 0.5 * Math.sin(((hour - 9) / 24) * Math.PI * 2)
+        const r = rnd(time / step)
+        // A machine that's off now was also off for the last stretch of the chart
+        const off = m && (!m.on ? k > 50 : m.template)
+        if (off) return { time, cpu: null, mem: null, maxmem: m.maxmem, disk: null, maxdisk: m.maxdisk, netin: null, netout: null, diskread: null, diskwrite: null, iowait: null }
+        const base = m ? (m.name.startsWith('win') ? 0.18 : 0.05) : 0.12
+        const maxmem = m ? m.maxmem : 64 * GB
+        const maxdisk = m ? m.maxdisk : 480 * GB
+        const memFrac = m ? m.memFrac : 0.32
+        return {
+          time,
+          cpu: Math.min(1, base + daily * base * 1.6 + r * base),
+          mem: maxmem * Math.min(0.95, memFrac * (0.85 + daily * 0.2 + r * 0.05)),
+          maxmem,
+          disk: maxdisk * (0.4 + k * 0.0006),
+          maxdisk,
+          netin: (m ? 40000 : 400000) * (0.3 + daily + r * 2),
+          netout: (m ? 15000 : 160000) * (0.3 + daily + r * 1.5),
+          diskread: m ? 120000 * (0.2 + r * r * 3) : null,
+          diskwrite: m ? 260000 * (0.3 + daily * 0.5 + r) : null,
+          iowait: m ? null : 0.004 + r * 0.01,
+        }
+      })
     },
     async ips(_node, _type, vmid) {
       const m = machines.find((x) => x.vmid === Number(vmid))
