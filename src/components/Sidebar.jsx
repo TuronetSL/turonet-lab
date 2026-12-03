@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CalendarDays, FlaskConical, GraduationCap, LayoutGrid, ListTodo, NotebookPen, Server, Settings, Timer } from 'lucide-react'
+import { CalendarDays, ChevronRight, FlaskConical, GraduationCap, LayoutGrid, ListTodo, NotebookPen, Server, Settings, Timer, Wrench } from 'lucide-react'
 import { useNav } from '../nav.jsx'
 import { daysUntil, isOpen, useData, useProxmox } from '../data.jsx'
 import { useTimer } from '../timer.jsx'
+import { TOOLS, TOOL_IDS } from '../tools.js'
 
 export const NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
@@ -16,32 +18,161 @@ export const NAV = [
   { id: 'ajustes', label: 'Ajustes', icon: Settings },
 ]
 
-function NavButton({ item, active, onClick, badge, dot }) {
+/** Page title for the top bar (main pages and tools). */
+export function pageLabel(id) {
+  return NAV.find((n) => n.id === id)?.label || TOOLS.find((t) => t.id === id)?.label || ''
+}
+
+/**
+ * The sidebar scrolls vertically, which would cut off anything sticking out to the right,
+ * so tooltips and the tools menu are rendered in a portal at the button's screen position.
+ */
+function useAnchor(ref, open) {
+  const [pos, setPos] = useState(null)
+  useEffect(() => {
+    if (!open || !ref.current) return
+    const update = () => {
+      const r = ref.current.getBoundingClientRect()
+      setPos({ top: r.top + r.height / 2, left: r.right + 10 })
+    }
+    update()
+    window.addEventListener('scroll', update, true)
+    window.addEventListener('resize', update)
+    return () => {
+      window.removeEventListener('scroll', update, true)
+      window.removeEventListener('resize', update)
+    }
+  }, [open, ref])
+  return pos
+}
+
+function Tooltip({ anchorRef, show, children }) {
+  const pos = useAnchor(anchorRef, show)
+  return createPortal(
+    <AnimatePresence>
+      {show && pos && (
+        <motion.span
+          initial={{ opacity: 0, x: -4 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -4 }}
+          transition={{ duration: 0.15 }}
+          style={{ top: pos.top, left: pos.left }}
+          className="pointer-events-none fixed z-[150] -translate-y-1/2 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg"
+        >
+          {children}
+        </motion.span>
+      )}
+    </AnimatePresence>,
+    document.body,
+  )
+}
+
+function NavButton({ item, active, onClick, badge, dot, tooltip = true, buttonRef, expanded }) {
   const [hover, setHover] = useState(false)
+  const ownRef = useRef(null)
+  const ref = buttonRef || ownRef
   const Icon = item.icon
   return (
     <button
+      ref={ref}
       onClick={onClick}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl"
       aria-label={item.label}
       aria-current={active ? 'page' : undefined}
+      aria-expanded={expanded}
     >
       {active && <motion.span layoutId="nav-active" className="absolute inset-0 rounded-2xl bg-white shadow-[0_6px_20px_-6px_rgba(165,180,252,0.9)]" transition={{ type: 'spring', stiffness: 380, damping: 30 }} />}
+      {expanded && !active && <span className="absolute inset-0 rounded-2xl bg-white/10" />}
       <Icon size={19} strokeWidth={1.9} className={`relative transition-colors ${active ? 'text-indigo-600' : 'text-indigo-200/70 hover:text-white'}`} />
       {badge > 0 && (
         <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-semibold text-white ring-2 ring-[#1b2560]">{badge}</span>
       )}
       {dot && <span className="absolute right-1.5 top-1.5 h-2.5 w-2.5 animate-pulse rounded-full bg-emerald-400 ring-2 ring-[#1b2560]" />}
-      <AnimatePresence>
-        {hover && (
-          <motion.span initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -4 }} transition={{ duration: 0.15 }} className="pointer-events-none absolute left-[54px] z-50 whitespace-nowrap rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-white shadow-lg">
-            {item.label}
-          </motion.span>
-        )}
-      </AnimatePresence>
+      {tooltip && <Tooltip anchorRef={ref} show={hover}>{item.label}</Tooltip>}
     </button>
+  )
+}
+
+function ToolsMenu() {
+  const { page, navigate } = useNav()
+  const [open, setOpen] = useState(false)
+  const btnRef = useRef(null)
+  const menuRef = useRef(null)
+  const pos = useAnchor(btnRef, open)
+  const active = TOOL_IDS.includes(page)
+
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e) => {
+      if (!menuRef.current?.contains(e.target) && !btnRef.current?.contains(e.target)) setOpen(false)
+    }
+    const onKey = (e) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  return (
+    <>
+      <NavButton
+        item={{ id: 'herramientas', label: 'Herramientas', icon: Wrench }}
+        active={active}
+        expanded={open}
+        tooltip={!open}
+        buttonRef={btnRef}
+        onClick={() => setOpen((o) => !o)}
+      />
+      {createPortal(
+        <AnimatePresence>
+          {open && pos && (
+            <motion.div
+              ref={menuRef}
+              initial={{ opacity: 0, x: -8, scale: 0.97 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: -8, scale: 0.97 }}
+              transition={{ duration: 0.16 }}
+              style={{ top: Math.max(12, pos.top - 40), left: pos.left }}
+              className="fixed z-[150] w-80 origin-left rounded-2xl border border-white bg-white/95 p-2 shadow-2xl backdrop-blur-xl"
+              role="menu"
+            >
+              <p className="flex items-center gap-2 px-3 pb-2 pt-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                <Wrench size={12} /> Herramientas
+              </p>
+              {TOOLS.map((t) => {
+                const Icon = t.icon
+                const current = page === t.id
+                return (
+                  <button
+                    key={t.id}
+                    role="menuitem"
+                    onClick={() => {
+                      navigate(t.id)
+                      setOpen(false)
+                    }}
+                    className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${current ? 'bg-indigo-50' : 'hover:bg-indigo-50'}`}
+                  >
+                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${current ? 'bg-indigo-600 text-white' : 'bg-indigo-50 text-indigo-500 group-hover:bg-indigo-100'}`}>
+                      <Icon size={17} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[13px] font-semibold text-slate-800">{t.label}</span>
+                      <span className="block text-[11px] leading-snug text-slate-500">{t.description}</span>
+                    </span>
+                    <ChevronRight size={14} className="shrink-0 text-slate-300 group-hover:text-indigo-400" />
+                  </button>
+                )
+              })}
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
+    </>
   )
 }
 
@@ -76,6 +207,8 @@ export default function Sidebar() {
             onClick={() => navigate(item.id)}
           />
         ))}
+        <span className="mx-auto my-1 h-px w-6 bg-white/10" />
+        <ToolsMenu />
       </nav>
       <span className="mb-3 text-center text-[9px] font-semibold leading-tight text-indigo-200/60" title="Máquinas encendidas">
         {running}

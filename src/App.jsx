@@ -15,8 +15,10 @@ import Calendar from './pages/Calendar.jsx'
 import Notes from './pages/Notes.jsx'
 import Study from './pages/Study.jsx'
 import Settings from './pages/Settings.jsx'
+import Subnets from './pages/tools/Subnets.jsx'
+import BaseConverter from './pages/tools/BaseConverter.jsx'
 
-const PAGES = { dashboard: Dashboard, maquinas: Machines, asignaturas: Subjects, tareas: Tasks, calendario: Calendar, apuntes: Notes, estudio: Study, ajustes: Settings }
+const PAGES = { dashboard: Dashboard, maquinas: Machines, asignaturas: Subjects, tareas: Tasks, calendario: Calendar, apuntes: Notes, estudio: Study, ajustes: Settings, subredes: Subnets, conversor: BaseConverter }
 
 function Shell() {
   const { page, params, key } = useNav()

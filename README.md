@@ -39,7 +39,7 @@ Entra en tu Proxmox → nodo → **Shell** y ejecuta:
 
 ```bash
 # Rol con lo justo: ver máquinas y nodo, y encender/apagar
-pveum role add TuronetLab -privs "VM.Audit VM.PowerMgmt Sys.Audit Datastore.Audit"
+pveum role add TuronetLab -privs "VM.Audit VM.PowerMgmt Sys.Audit Datastore.Audit VM.Snapshot VM.Snapshot.Rollback"
 
 # Usuario propio para el panel (no uses root)
 pveum user add turonetlab@pve --comment "Panel Turonet Lab"
@@ -52,7 +52,15 @@ pveum acl modify / -token 'turonetlab@pve!panel' -role TuronetLab
 
 El comando `token add` muestra un **value** (el secreto). **Solo se ve una vez**: cópialo.
 
-> Si solo quieres **ver** las máquinas, sin poder apagarlas, quita `VM.PowerMgmt` del rol.
+> Si solo quieres **ver** las máquinas, sin poder apagarlas, quita `VM.PowerMgmt` del rol. Sin `VM.Snapshot` y `VM.Snapshot.Rollback` no podrás crear ni restaurar snapshots desde el panel.
+
+**¿Ya tenías el rol creado de antes?** Para los snapshots, añádele los dos permisos nuevos (Proxmox VE 8):
+
+```bash
+pveum role modify TuronetLab -privs "VM.Audit VM.PowerMgmt VM.Monitor Sys.Audit Datastore.Audit VM.Snapshot VM.Snapshot.Rollback"
+```
+
+(En Proxmox VE 9 cambia `VM.Monitor` por `VM.GuestAgent.Audit`.)
 
 ### Ver la IP de las VMs (opcional)
 
@@ -204,6 +212,24 @@ Cómo funciona:
 - Lo que ya había vencido al importarlo entra como **Entregada**.
 - **Respeta tus cambios**: estado, tipo y título no se tocan. Si el profesor cambia la fecha en Moodle, se actualiza (salvo que la hayas movido tú).
 - Solo lee: nunca envía nada a Moodle. La URL se queda en el servidor y no llega al navegador.
+
+## 5. Avisos por Telegram (opcional)
+
+1. En Telegram, abre **@BotFather**, envía `/newbot`, ponle un nombre y un usuario que acabe en `bot`.
+2. Copia el **token** que te da y ponlo en el `.env` como `TELEGRAM_BOT_TOKEN=...`. Reinicia el servicio.
+3. En el panel: **Ajustes → Telegram → Vincular mi Telegram** → **Abrir Telegram y vincular** → pulsa **Iniciar** en el chat del bot.
+
+Qué hace:
+- **Resumen diario** a la hora que elijas: entregas de hoy y mañana, exámenes de la semana y lo que va fuera de plazo.
+- **Moodle**: te avisa cuando aparece una entrega nueva.
+- **Máquinas**: alerta si una VM o contenedor se apaga sin que lo hayas hecho desde el panel, o si se pierde la conexión con Proxmox (y cuando vuelve).
+- **Comandos**: `/hoy`, `/semana`, `/examenes`, `/maquinas`, `/moodle`, `/ayuda`.
+
+El bot solo responde al chat vinculado con el código de 6 cifras (válido 10 minutos), así que nadie más puede usarlo. Funciona sin abrir puertos: es el servidor el que pregunta a Telegram por los mensajes nuevos.
+
+## 6. Snapshots
+
+En **Máquinas → (una máquina) → Snapshots** puedes crear un punto de restauración antes de una práctica, volver a él si rompes algo, o borrarlo. En las VMs encendidas puedes guardar también la RAM. Necesita los permisos `VM.Snapshot` y `VM.Snapshot.Rollback` (ver sección 2) y un almacenamiento que admita snapshots (`local-lvm` thin, ZFS, Ceph…; el LVM normal no). El contenedor del propio panel no se puede restaurar desde el panel: hazlo desde la web de Proxmox.
 
 ## Seguridad
 

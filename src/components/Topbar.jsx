@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Bell, ChevronDown, ChevronRight, ListTodo, LogOut, NotebookPen, Search, Server, Settings, Timer, Wifi, WifiOff, FlaskConical } from 'lucide-react'
-import { NAV } from './Sidebar.jsx'
+import { pageLabel } from './Sidebar.jsx'
 import { useNav } from '../nav.jsx'
 import { daysUntil, dueLabel, isOpen, useData, useLookups, useProxmox } from '../data.jsx'
 import { useTimer, clock } from '../timer.jsx'
@@ -220,7 +220,7 @@ export default function Topbar() {
     const id = setInterval(() => setNow(new Date()), 15000)
     return () => clearInterval(id)
   }, [])
-  const label = NAV.find((n) => n.id === page)?.label ?? ''
+  const label = pageLabel(page)
 
   return (
     <header className="relative z-30 mb-6 flex flex-wrap items-center gap-3">

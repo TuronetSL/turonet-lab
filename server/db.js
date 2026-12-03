@@ -164,7 +164,8 @@ export function snapshot() {
 /** Replaces everything with an exported backup (inside a transaction). */
 export function restore(data) {
   // Keep the record of migrations already applied, so importing doesn't re-run them
-  const applied = db.prepare("SELECT key, value FROM settings WHERE key LIKE 'migration_%'").all()
+  // (also Telegram link and Moodle course mapping: they belong to this server, not to the backup)
+  const applied = db.prepare("SELECT key, value FROM settings WHERE key LIKE 'migration_%' OR key LIKE 'telegram%' OR key LIKE 'moodle%'").all()
   db.exec('BEGIN')
   try {
     for (const t of ['sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings']) db.exec(`DELETE FROM ${t}`)

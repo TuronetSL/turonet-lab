@@ -151,6 +151,8 @@ export function createMoodle(env = process.env) {
       const updateDue = db.prepare('UPDATE tasks SET due_date = ?, external_due = ? WHERE id = ?')
       const updateSubject = db.prepare('UPDATE tasks SET subject_id = ?, external_course = ? WHERE id = ?')
       const result = { added: 0, updated: 0, unchanged: 0, skipped: 0, total: events.length }
+      const newItems = [] // for notifications (Telegram)
+      const codeOf = new Map(subjects.map((s) => [s.id, s.code]))
       const courses = new Set()
 
       db.exec('BEGIN')
@@ -181,6 +183,7 @@ export function createMoodle(env = process.env) {
             ].filter(Boolean).join('\n\n')
             insert.run(subjectId, title, type, past ? 'entregada' : 'pendiente', type === 'examen' ? 'alta' : 'media', due, notes, uid, due, course || null)
             result.added++
+            newItems.push({ title, due, type, past, code: codeOf.get(subjectId) || null })
             continue
           }
           let changed = false
@@ -205,7 +208,7 @@ export function createMoodle(env = process.env) {
       write(SETTING.courses, [...courses].sort())
       write(SETTING.lastSync, startedAt)
       write(SETTING.lastResult, { ok: true, ...result })
-      return { ok: true, ...result }
+      return { ok: true, ...result, newItems }
     } catch (e) {
       const message = e.name === 'TimeoutError' ? 'Moodle no responde (tiempo agotado)' : e.message
       write(SETTING.lastSync, startedAt)

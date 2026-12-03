@@ -7,10 +7,21 @@ import { fileURLToPath } from 'node:url'
 import * as store from './db.js'
 import { createProxmox, POWER_ACTIONS } from './proxmox.js'
 import { createMoodle } from './moodle.js'
+import { createTelegram } from './telegram.js'
 
 const app = express()
 const pve = createProxmox()
 const moodle = createMoodle()
+// Machines powered on/off from the panel recently (so Telegram doesn't alert about them)
+const recentActions = new Map()
+const telegram = createTelegram({ pve, isSelf: (r) => isSelf(r), recentActions, syncMoodle: moodle.configured ? (o) => syncMoodle(o) : null })
+
+/** Moodle sync + Telegram notice about new tasks. */
+async function syncMoodle({ notify = true } = {}) {
+  const r = await moodle.sync()
+  if (notify) telegram.onMoodleSync(r).catch(() => {})
+  return r
+}
 const PASSWORD = process.env.PANEL_PASSWORD || ''
 const sessions = new Set()
 
@@ -104,8 +115,55 @@ app.post('/api/proxmox/power/:node/:type/:vmid/:action', wrap(async (req) => {
   if (target && isSelf(target)) {
     throw Object.assign(new Error('Este es el contenedor donde funciona el panel: apágalo o reinícialo desde la web de Proxmox.'), { status: 403 })
   }
+  recentActions.set(Number(req.params.vmid), Date.now())
   const task = await pve.power(req.params.node, req.params.type, req.params.vmid, req.params.action)
   return { ok: true, task }
+}))
+
+// ——— Snapshots ———
+const validSnap = (s) => /^[A-Za-z][A-Za-z0-9_-]{1,39}$/.test(s)
+const snapError = (e) => {
+  if (e.status === 403) e.message = 'El token no tiene permiso para snapshots. Añade VM.Snapshot y VM.Snapshot.Rollback al rol TuronetLab (ver README).'
+  return e
+}
+app.get('/api/proxmox/snapshots/:node/:type/:vmid', wrap(async (req) => {
+  checkVmParams(req.params)
+  try {
+    return await pve.snapshots(req.params.node, req.params.type, req.params.vmid)
+  } catch (e) {
+    throw snapError(e)
+  }
+}))
+app.post('/api/proxmox/snapshots/:node/:type/:vmid', wrap(async (req) => {
+  checkVmParams(req.params)
+  const { name, description = '', vmstate = false } = req.body || {}
+  if (!validSnap(String(name || ''))) throw Object.assign(new Error('Nombre no válido: empieza por una letra y usa solo letras, números, - y _ (2 a 40 caracteres)'), { status: 400 })
+  try {
+    return await pve.createSnapshot(req.params.node, req.params.type, req.params.vmid, { name, description: String(description).slice(0, 500), vmstate: !!vmstate })
+  } catch (e) {
+    throw snapError(e)
+  }
+}))
+app.post('/api/proxmox/snapshots/:node/:type/:vmid/:snap/rollback', wrap(async (req) => {
+  checkVmParams(req.params)
+  if (!validSnap(req.params.snap)) throw Object.assign(new Error('Snapshot no válido'), { status: 400 })
+  const target = (await pve.resources()).find((r) => r.vmid === Number(req.params.vmid))
+  if (target && isSelf(target)) throw Object.assign(new Error('Restaurar este contenedor reiniciaría el panel a mitad: hazlo desde la web de Proxmox.'), { status: 403 })
+  recentActions.set(Number(req.params.vmid), Date.now())
+  try {
+    return await pve.rollbackSnapshot(req.params.node, req.params.type, req.params.vmid, req.params.snap)
+  } catch (e) {
+    throw snapError(e)
+  }
+}))
+app.delete('/api/proxmox/snapshots/:node/:type/:vmid/:snap', wrap(async (req) => {
+  checkVmParams(req.params)
+  if (!validSnap(req.params.snap)) throw Object.assign(new Error('Snapshot no válido'), { status: 400 })
+  try {
+    return await pve.deleteSnapshot(req.params.node, req.params.type, req.params.vmid, req.params.snap)
+  } catch (e) {
+    throw snapError(e)
+  }
 }))
 
 // ——— Study data (SQLite) ———
@@ -127,7 +185,24 @@ app.put('/api/settings', wrap((req) => store.setSettings(req.body || {})))
 
 // ——— Moodle (calendar export) ———
 app.get('/api/moodle', wrap(() => moodle.status()))
-app.post('/api/moodle/sync', wrap(async () => ({ result: await moodle.sync(), status: moodle.status(), data: store.snapshot() })))
+app.post('/api/moodle/sync', wrap(async () => {
+  const { newItems, ...result } = await syncMoodle()
+  return { result, status: moodle.status(), data: store.snapshot() }
+}))
+
+// ——— Telegram ———
+app.get('/api/telegram', wrap(() => telegram.status()))
+app.post('/api/telegram/pair', wrap(() => telegram.startPairing()))
+app.post('/api/telegram/unlink', wrap(() => telegram.unlink()))
+app.put('/api/telegram/prefs', wrap((req) => telegram.setPrefs(req.body || {})))
+app.post('/api/telegram/test', wrap(async () => {
+  await telegram.sendTest()
+  return { ok: true }
+}))
+app.post('/api/telegram/digest', wrap(async () => {
+  await telegram.sendDigest()
+  return { ok: true }
+}))
 app.put('/api/moodle/course', wrap((req) => {
   const course = String(req.body?.course || '').trim()
   const subjectId = req.body?.subject_id == null ? null : Number(req.body.subject_id)
@@ -179,8 +254,9 @@ app.listen(PORT, HOST, () => {
   if (moodle.configured) {
     const minutes = Math.max(15, Number(process.env.MOODLE_SYNC_MINUTES) || 60)
     console.log(`→ Moodle: sincronización cada ${minutes} min (${moodle.status().host})`)
-    const run = () => moodle.sync().then((r) => console.log(`  Moodle: +${r.added} nuevas, ${r.updated} actualizadas`)).catch((e) => console.log(`  Moodle: ${e.message}`))
+    const run = () => syncMoodle().then((r) => console.log(`  Moodle: +${r.added} nuevas, ${r.updated} actualizadas`)).catch((e) => console.log(`  Moodle: ${e.message}`))
     setTimeout(run, 10000)
     setInterval(run, minutes * 60000)
   }
+  if (telegram.configured) telegram.start()
 })

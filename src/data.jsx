@@ -272,9 +272,23 @@ export function ProxmoxProvider({ children }) {
 
   const rrd = useCallback((node, timeframe = 'hour') => api('GET', `/proxmox/rrd/${node}?timeframe=${timeframe}`), [])
 
+  const snapshots = useMemo(() => {
+    const base = (vm) => `/proxmox/snapshots/${vm.node}/${vm.type}/${vm.vmid}`
+    return {
+      list: (vm) => api('GET', base(vm)),
+      create: (vm, body) => api('POST', base(vm), body),
+      rollback: async (vm, name) => {
+        const r = await api('POST', `${base(vm)}/${encodeURIComponent(name)}/rollback`)
+        await refresh()
+        return r
+      },
+      remove: (vm, name) => api('DELETE', `${base(vm)}/${encodeURIComponent(name)}`),
+    }
+  }, [refresh])
+
   const value = useMemo(
-    () => ({ status, nodes, vms, error, loaded, busy, refresh, power, getIps, rrd, checkStatus }),
-    [status, nodes, vms, error, loaded, busy, refresh, power, getIps, rrd, checkStatus],
+    () => ({ status, nodes, vms, error, loaded, busy, refresh, power, getIps, rrd, checkStatus, snapshots }),
+    [status, nodes, vms, error, loaded, busy, refresh, power, getIps, rrd, checkStatus, snapshots],
   )
   return <PveCtx.Provider value={value}>{children}</PveCtx.Provider>
 }

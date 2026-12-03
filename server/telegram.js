@@ -1,0 +1,308 @@
+// Telegram bot: daily digest, Moodle and machine alerts, and a few commands.
+// Only talks to the chat linked with a one-time code from the panel.
+import { randomInt } from 'node:crypto'
+import { db, getSettings } from './db.js'
+
+const KEY = { chat: 'telegramChatId', prefs: 'telegramPrefs', lastDaily: 'telegramLastDaily' }
+const DEFAULT_PREFS = { daily: true, dailyTime: '08:00', moodle: true, vmAlerts: true }
+const OPEN = "status IN ('pendiente', 'en_curso')"
+
+const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+const getKey = (k) => db.prepare('SELECT value FROM settings WHERE key = ?').get(k)?.value ?? null
+const setKey = (k, v) =>
+  v === null
+    ? db.prepare('DELETE FROM settings WHERE key = ?').run(k)
+    : db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(k, String(v))
+
+export function createTelegram({ env = process.env, pve, isSelf, recentActions, syncMoodle }) {
+  const token = (env.TELEGRAM_BOT_TOKEN || '').trim()
+  const timeZone = (env.PANEL_TZ || env.MOODLE_TZ || 'Europe/Madrid').trim()
+  const configured = /^\d+:[\w-]{20,}$/.test(token)
+  let bot = null // { username, first_name }
+  let pairing = null // { code, until }
+  let offset = 0
+  let stopped = false
+
+  const prefs = () => {
+    try {
+      return { ...DEFAULT_PREFS, ...JSON.parse(getKey(KEY.prefs) || '{}') }
+    } catch {
+      return { ...DEFAULT_PREFS }
+    }
+  }
+  const chatId = () => getKey(KEY.chat) || (env.TELEGRAM_CHAT_ID || '').trim() || null
+
+  async function callApi(method, body = {}, timeoutMs = 15000) {
+    const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!data.ok) {
+      const msg = res.status === 401 ? 'Telegram rechaza el token del bot. Revisa TELEGRAM_BOT_TOKEN.' : `Telegram: ${data.description || res.status}`
+      throw Object.assign(new Error(msg), { status: res.status === 401 ? 401 : 502 })
+    }
+    return data.result
+  }
+
+  async function send(text, to = chatId()) {
+    if (!configured || !to) return false
+    await callApi('sendMessage', { chat_id: to, text, parse_mode: 'HTML', disable_web_page_preview: true })
+    return true
+  }
+  const safeSend = (text) => send(text).catch((e) => console.log(`  Telegram: ${e.message}`))
+
+  // ——— Dates in the student's time zone ———
+  const ymd = (d = new Date()) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+  const addDays = (s, n) => {
+    const d = new Date(`${s}T12:00:00Z`)
+    d.setUTCDate(d.getUTCDate() + n)
+    return d.toISOString().slice(0, 10)
+  }
+  const nice = (s) => new Date(`${s}T12:00:00Z`).toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+  const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00Z`) - new Date(`${a}T12:00:00Z`)) / 86400000)
+
+  // ——— Message builders (read straight from SQLite) ———
+  const tasksBetween = (from, to) =>
+    db.prepare(
+      `SELECT t.title, t.type, t.due_date, t.source, s.code FROM tasks t LEFT JOIN subjects s ON s.id = t.subject_id
+       WHERE ${OPEN.replace(/status/g, 't.status')} AND t.due_date BETWEEN ? AND ? ORDER BY t.due_date, (t.type = 'examen') DESC`,
+    ).all(from, to)
+  const line = (t, withDate = false) =>
+    `${t.type === 'examen' ? '🎓' : '•'} ${t.code ? `<b>${esc(t.code)}</b> · ` : ''}${esc(t.title)}${withDate ? ` <i>(${nice(t.due_date)})</i>` : ''}`
+
+  function digest({ greeting = true } = {}) {
+    const today = ymd()
+    const name = (getSettings().userName || '').split(' ')[0]
+    const todayList = tasksBetween(today, today)
+    const tomorrow = tasksBetween(addDays(today, 1), addDays(today, 1))
+    const exams = tasksBetween(addDays(today, 2), addDays(today, 7)).filter((t) => t.type === 'examen')
+    const overdue = db.prepare(`SELECT count(*) n FROM tasks WHERE ${OPEN} AND due_date < ?`).get(today).n
+    const parts = []
+    if (greeting) parts.push(`☀️ <b>Buenos días${name ? `, ${esc(name)}` : ''}</b> — ${nice(today)}`)
+    parts.push(todayList.length ? `\n<b>Para hoy</b>\n${todayList.map((t) => line(t)).join('\n')}` : '\n✅ Hoy no tienes entregas.')
+    if (tomorrow.length) parts.push(`\n<b>Para mañana</b>\n${tomorrow.map((t) => line(t)).join('\n')}`)
+    if (exams.length) parts.push(`\n<b>Exámenes esta semana</b>\n${exams.map((t) => `🎓 <b>${esc(t.code || '')}</b> ${esc(t.title)} — en ${daysBetween(today, t.due_date)} días (${nice(t.due_date)})`).join('\n')}`)
+    if (overdue) parts.push(`\n⚠️ Tienes <b>${overdue}</b> entrega${overdue === 1 ? '' : 's'} fuera de plazo.`)
+    return parts.join('\n')
+  }
+
+  function week() {
+    const today = ymd()
+    const list = tasksBetween(today, addDays(today, 6))
+    if (!list.length) return '📅 <b>Próximos 7 días</b>\n\nNada pendiente. 🎉'
+    return `📅 <b>Próximos 7 días</b>\n\n${list.map((t) => line(t, true)).join('\n')}`
+  }
+
+  function examsMsg() {
+    const today = ymd()
+    const list = db.prepare(
+      `SELECT t.title, t.due_date, s.code FROM tasks t LEFT JOIN subjects s ON s.id = t.subject_id
+       WHERE t.type = 'examen' AND t.status <> 'calificada' AND t.due_date >= ? ORDER BY t.due_date LIMIT 15`,
+    ).all(today)
+    if (!list.length) return '🎓 No tienes exámenes apuntados.'
+    return `🎓 <b>Próximos exámenes</b>\n\n${list.map((t) => `<b>${esc(t.code || '—')}</b> ${esc(t.title)}\n    ${nice(t.due_date)} · ${daysBetween(today, t.due_date) === 0 ? '¡hoy!' : `en ${daysBetween(today, t.due_date)} días`}`).join('\n')}`
+  }
+
+  async function machinesMsg() {
+    try {
+      const list = (await pve.resources()).filter((v) => !v.template).sort((a, b) => a.vmid - b.vmid)
+      const on = list.filter((v) => v.status === 'running')
+      return `🖥️ <b>Máquinas</b> — ${on.length} de ${list.length} encendidas\n\n${list
+        .map((v) => `${v.status === 'running' ? '🟢' : '⚪'} <code>${v.vmid}</code> ${esc(v.name)}${v.status === 'running' ? ` · CPU ${Math.round(v.cpu * 100)}%` : ''}`)
+        .join('\n')}`
+    } catch (e) {
+      return `❌ No puedo leer Proxmox: ${esc(e.message)}`
+    }
+  }
+
+  const HELP = [
+    '🤖 <b>Turonet Lab</b>',
+    '',
+    '/hoy — resumen de hoy',
+    '/semana — entregas de los próximos 7 días',
+    '/examenes — próximos exámenes',
+    '/maquinas — estado de tus máquinas',
+    '/moodle — sincronizar Moodle ahora',
+    '/ayuda — esta ayuda',
+  ].join('\n')
+
+  // ——— Incoming messages (long polling) ———
+  async function handle(msg) {
+    const from = String(msg.chat?.id ?? '')
+    const text = (msg.text || '').trim()
+    const [cmdRaw, arg] = text.split(/\s+/)
+    const cmd = (cmdRaw || '').split('@')[0].toLowerCase()
+
+    if (cmd === '/vincular' || (cmd === '/start' && arg)) {
+      const code = arg || ''
+      if (pairing && Date.now() < pairing.until && code === pairing.code) {
+        setKey(KEY.chat, from)
+        pairing = null
+        await send(`✅ <b>Vinculado</b>. A partir de ahora recibirás aquí los avisos de Turonet Lab.\n\n${HELP}`, from)
+      } else {
+        await send('❌ Código no válido o caducado. Genera uno nuevo en <b>Ajustes → Telegram</b> del panel.', from)
+      }
+      return
+    }
+    if (from !== chatId()) {
+      // Not the owner: don't reveal anything
+      if (cmd === '/start') await send('Este bot es privado. Para vincularlo, usa el código que aparece en Ajustes → Telegram del panel.', from)
+      return
+    }
+    if (cmd === '/hoy' || cmd === '/resumen') return send(digest({ greeting: false }))
+    if (cmd === '/semana') return send(week())
+    if (cmd === '/examenes' || cmd === '/exámenes') return send(examsMsg())
+    if (cmd === '/maquinas' || cmd === '/máquinas') return send(await machinesMsg())
+    if (cmd === '/moodle') {
+      if (!syncMoodle) return send('Moodle no está configurado en el panel.')
+      try {
+        const r = await syncMoodle({ notify: false })
+        return send(`🔄 Moodle sincronizado: <b>${r.added}</b> nuevas, ${r.updated} actualizadas.`)
+      } catch (e) {
+        return send(`❌ Moodle: ${esc(e.message)}`)
+      }
+    }
+    return send(HELP)
+  }
+
+  async function poll() {
+    while (!stopped) {
+      try {
+        const updates = await callApi('getUpdates', { offset, timeout: 25, allowed_updates: ['message'] }, 35000)
+        for (const u of updates) {
+          offset = u.update_id + 1
+          if (u.message) await handle(u.message).catch((e) => console.log(`  Telegram: ${e.message}`))
+        }
+      } catch (e) {
+        if (e.status === 401) {
+          console.log(`  ${e.message}`)
+          return
+        }
+        await new Promise((r) => setTimeout(r, 10000))
+      }
+    }
+  }
+
+  // ——— Machine watcher: alert when something goes down without you doing it ———
+  const lastState = new Map()
+  const downAlerted = new Set()
+  let proxmoxDown = 0
+  async function watchMachines() {
+    if (!prefs().vmAlerts || !chatId()) return
+    let list
+    try {
+      list = await pve.resources()
+      if (proxmoxDown >= 3) await safeSend('✅ La conexión con Proxmox ha vuelto.')
+      proxmoxDown = 0
+    } catch (e) {
+      proxmoxDown++
+      if (proxmoxDown === 3) await safeSend(`🚨 <b>No puedo conectar con Proxmox</b> desde hace 3 minutos.\n${esc(e.message)}`)
+      return
+    }
+    for (const v of list) {
+      if (v.template || isSelf(v)) continue
+      const prev = lastState.get(v.vmid)
+      lastState.set(v.vmid, v.status)
+      if (!prev || prev === v.status) continue
+      const byPanel = Date.now() - (recentActions.get(v.vmid) || 0) < 5 * 60000
+      if (prev === 'running' && v.status !== 'running' && !byPanel) {
+        downAlerted.add(v.vmid)
+        await safeSend(`⚠️ <b>${esc(v.name)}</b> (<code>${v.vmid}</code>) se ha apagado.\nNo ha sido desde el panel: puede que se haya colgado o la hayan apagado desde Proxmox.`)
+      } else if (v.status === 'running' && downAlerted.has(v.vmid)) {
+        downAlerted.delete(v.vmid)
+        await safeSend(`✅ <b>${esc(v.name)}</b> (<code>${v.vmid}</code>) vuelve a estar encendida.`)
+      }
+    }
+  }
+
+  // ——— Daily digest ———
+  async function dailyTick() {
+    const p = prefs()
+    if (!p.daily || !chatId()) return
+    const today = ymd()
+    if (getKey(KEY.lastDaily) === today) return
+    const [h, m] = (p.dailyTime || '08:00').split(':').map(Number)
+    const nowStr = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date())
+    const [nh, nm] = nowStr.split(':').map(Number)
+    const minutes = nh * 60 + nm - (h * 60 + m)
+    if (minutes < 0 || minutes > 180) return // only within 3 h after the chosen time (e.g. after a restart)
+    setKey(KEY.lastDaily, today)
+    await safeSend(digest())
+  }
+
+  return {
+    configured,
+    async start() {
+      if (!configured) return
+      try {
+        bot = await callApi('getMe')
+        console.log(`→ Telegram: bot @${bot.username}${chatId() ? ' (vinculado)' : ' (sin vincular: Ajustes → Telegram)'}`)
+      } catch (e) {
+        console.log(`→ Telegram: ${e.message}`)
+        return
+      }
+      poll()
+      setInterval(() => dailyTick().catch(() => {}), 30000)
+      setTimeout(() => watchMachines().catch(() => {}), 20000)
+      setInterval(() => watchMachines().catch(() => {}), 60000)
+    },
+    stop() {
+      stopped = true
+    },
+    checkMachines: () => watchMachines(),
+    status() {
+      return {
+        configured,
+        bot: bot ? { username: bot.username, name: bot.first_name } : null,
+        linked: !!chatId(),
+        prefs: prefs(),
+        timeZone,
+        pairing: pairing && Date.now() < pairing.until ? { code: pairing.code, expiresAt: new Date(pairing.until).toISOString() } : null,
+        lastDaily: getKey(KEY.lastDaily),
+      }
+    },
+    startPairing() {
+      if (!configured) throw Object.assign(new Error('Falta TELEGRAM_BOT_TOKEN en el archivo .env'), { status: 400 })
+      pairing = { code: String(randomInt(100000, 1000000)), until: Date.now() + 10 * 60000 }
+      return this.status()
+    },
+    unlink() {
+      setKey(KEY.chat, null)
+      return this.status()
+    },
+    setPrefs(patch) {
+      const next = { ...prefs() }
+      if (typeof patch.daily === 'boolean') next.daily = patch.daily
+      if (typeof patch.moodle === 'boolean') next.moodle = patch.moodle
+      if (typeof patch.vmAlerts === 'boolean') next.vmAlerts = patch.vmAlerts
+      if (typeof patch.dailyTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(patch.dailyTime)) {
+        if (patch.dailyTime !== next.dailyTime) setKey(KEY.lastDaily, null) // allow today's digest at the new time
+        next.dailyTime = patch.dailyTime
+      }
+      setKey(KEY.prefs, JSON.stringify(next))
+      return this.status()
+    },
+    async sendTest() {
+      if (!chatId()) throw Object.assign(new Error('Primero vincula tu chat'), { status: 400 })
+      await send('👋 Mensaje de prueba de <b>Turonet Lab</b>. ¡Funciona!')
+    },
+    async sendDigest() {
+      if (!chatId()) throw Object.assign(new Error('Primero vincula tu chat'), { status: 400 })
+      await send(digest())
+    },
+    /** Called after each Moodle sync: tell about new, still-pending tasks. */
+    async onMoodleSync(result) {
+      if (!prefs().moodle || !chatId() || !result?.newItems?.length) return
+      const items = result.newItems.filter((i) => !i.past)
+      if (!items.length) return
+      const shown = items.slice(0, 10)
+      const text = `📚 <b>Moodle: ${items.length} entrega${items.length === 1 ? ' nueva' : 's nuevas'}</b>\n\n${shown
+        .map((i) => `${i.type === 'examen' ? '🎓' : '•'} ${i.code ? `<b>${esc(i.code)}</b> · ` : ''}${esc(i.title)} <i>(${nice(i.due)})</i>`)
+        .join('\n')}${items.length > shown.length ? `\n… y ${items.length - shown.length} más` : ''}`
+      await safeSend(text)
+    },
+  }
+}

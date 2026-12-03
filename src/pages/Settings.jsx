@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Database, Download, Eraser, FlaskConical, GraduationCap, RefreshCw, Save, Server, Upload, User, XCircle } from 'lucide-react'
+import { Bot, CheckCircle2, Database, Download, Eraser, FlaskConical, GraduationCap, Loader2, RefreshCw, Save, Send, Server, Upload, User, XCircle } from 'lucide-react'
 import { GlassCard, PageTitle } from '../components/ui.jsx'
 import { Button, Field, Input, useConfirm, useToast } from '../components/kit.jsx'
 import { SubjectSelect } from '../components/common.jsx'
-import { useData, useProxmox } from '../data.jsx'
+import { api, useData, useProxmox } from '../data.jsx'
 
 function timeAgo(iso) {
   if (!iso) return 'nunca'
@@ -13,6 +13,121 @@ function timeAgo(iso) {
   const h = Math.round(min / 60)
   if (h < 24) return `hace ${h} h`
   return new Date(iso).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
+function TelegramSection() {
+  const toast = useToast()
+  const confirm = useConfirm()
+  const [st, setSt] = useState(null)
+  const [busy, setBusy] = useState('')
+
+  const load = () => api('GET', '/telegram').then(setSt).catch((e) => setSt({ error: e.message }))
+  useEffect(() => {
+    load()
+  }, [])
+  // While a pairing code is active, check every 3 s whether you've sent it to the bot
+  useEffect(() => {
+    if (!st?.pairing || st.linked) return
+    const id = setInterval(async () => {
+      const s = await api('GET', '/telegram').catch(() => null)
+      if (s) {
+        setSt(s)
+        if (s.linked) toast('Telegram vinculado')
+      }
+    }, 3000)
+    return () => clearInterval(id)
+  }, [st?.pairing, st?.linked]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const run = async (key, fn, okMsg) => {
+    setBusy(key)
+    try {
+      const r = await fn()
+      if (r && typeof r === 'object' && 'configured' in r) setSt(r)
+      if (okMsg) toast(okMsg)
+    } catch (e) {
+      toast(e.message, 'error')
+    } finally {
+      setBusy('')
+    }
+  }
+  const setPref = (patch) => run('prefs', () => api('PUT', '/telegram/prefs', patch))
+
+  return (
+    <Section icon={Send} title="Avisos por Telegram" text="Resumen diario, tareas nuevas de Moodle y alertas de tus máquinas en el móvil" delay={0.25}>
+      {!st ? (
+        <p className="text-[12px] text-slate-500">Cargando…</p>
+      ) : !st.configured ? (
+        <div className="space-y-3 text-[12px] text-slate-600">
+          <div className="flex items-start gap-3 rounded-2xl bg-amber-50 px-4 py-3">
+            <FlaskConical size={18} className="mt-0.5 text-amber-600" />
+            <p><b className="text-slate-800">Sin configurar.</b> Necesitas crear tu bot (gratis, 2 minutos):</p>
+          </div>
+          <ol className="list-decimal space-y-1 pl-5">
+            <li>En Telegram, abre <b>@BotFather</b> y envía <code className="rounded bg-slate-100 px-1">/newbot</code>.</li>
+            <li>Ponle un nombre (p. ej. <i>Turonet Lab</i>) y un usuario que acabe en <code className="rounded bg-slate-100 px-1">bot</code>.</li>
+            <li>BotFather te da un <b>token</b> (<code className="rounded bg-slate-100 px-1">123456:ABC…</code>). Ponlo en el <code className="rounded bg-slate-100 px-1">.env</code> como <code className="rounded bg-slate-100 px-1">TELEGRAM_BOT_TOKEN=…</code> y reinicia el servicio.</li>
+            <li>Vuelve aquí para vincular tu chat.</li>
+          </ol>
+          <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500">El token es como una contraseña del bot: se queda en el servidor y no llega al navegador.</p>
+        </div>
+      ) : !st.bot ? (
+        <p className="rounded-xl bg-rose-50 px-3 py-2 text-[12px] text-rose-700">El token está puesto pero Telegram no lo acepta, o no hay conexión. Revisa <code>TELEGRAM_BOT_TOKEN</code> y los registros del servicio.</p>
+      ) : !st.linked ? (
+        <div className="space-y-3">
+          <div className="flex items-start gap-3 rounded-2xl bg-indigo-50/70 px-4 py-3 text-[12px]">
+            <Bot size={18} className="mt-0.5 text-indigo-500" />
+            <p className="text-slate-600">Bot <b className="text-slate-800">@{st.bot.username}</b> listo. Falta vincular tu chat para que sepa a quién escribir (y no responda a nadie más).</p>
+          </div>
+          {st.pairing ? (
+            <div className="rounded-2xl bg-slate-50 p-4 text-center">
+              <p className="text-[12px] text-slate-500">Tu código (válido 10 minutos)</p>
+              <p className="my-2 font-mono text-[32px] font-semibold tracking-[0.3em] text-slate-900">{st.pairing.code}</p>
+              <a href={`https://t.me/${st.bot.username}?start=${st.pairing.code}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-full bg-sky-500 px-4 py-2 text-[12px] font-semibold text-white hover:bg-sky-600">
+                <Send size={14} /> Abrir Telegram y vincular
+              </a>
+              <p className="mt-3 text-[11px] text-slate-500">Pulsa <b>Iniciar</b> en el chat del bot. O envíale: <code className="rounded bg-white px-1">/vincular {st.pairing.code}</code></p>
+              <p className="mt-1 flex items-center justify-center gap-1.5 text-[11px] text-indigo-500"><Loader2 size={12} className="animate-spin" /> Esperando…</p>
+            </div>
+          ) : (
+            <Button variant="primary" icon={Send} onClick={() => run('pair', () => api('POST', '/telegram/pair'))} disabled={busy === 'pair'}>Vincular mi Telegram</Button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-emerald-50 px-4 py-3 text-[12px]">
+            <CheckCircle2 size={18} className="text-emerald-600" />
+            <p className="flex-1 text-slate-600"><b className="text-slate-800">Vinculado</b> con @{st.bot.username}. Prueba a escribirle <code className="rounded bg-white px-1">/hoy</code>.</p>
+            <Button size="sm" onClick={() => run('test', () => api('POST', '/telegram/test'), 'Mensaje de prueba enviado')} disabled={!!busy}>Enviar prueba</Button>
+          </div>
+          <div className="space-y-3 rounded-2xl bg-slate-50 px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <Toggle size="sm" checked={st.prefs.daily} onChange={(v) => setPref({ daily: v })} label="Resumen diario de entregas y exámenes" />
+              <span className="flex items-center gap-2 text-[12px] text-slate-500">
+                a las
+                <input type="time" value={st.prefs.dailyTime} onChange={(e) => setPref({ dailyTime: e.target.value })} className="rounded-lg border border-slate-200 bg-white/80 px-2 py-1 font-mono text-[12px] text-slate-800" disabled={!st.prefs.daily} />
+              </span>
+            </div>
+            <Toggle size="sm" checked={st.prefs.moodle} onChange={(v) => setPref({ moodle: v })} label="Avisarme de tareas nuevas en Moodle" />
+            <Toggle size="sm" checked={st.prefs.vmAlerts} onChange={(v) => setPref({ vmAlerts: v })} label="Alertas si una máquina se apaga sola o se pierde Proxmox" />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" icon={Send} onClick={() => run('digest', () => api('POST', '/telegram/digest'), 'Resumen enviado')} disabled={!!busy}>Enviar el resumen ahora</Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="!text-rose-600 hover:!bg-rose-50"
+              onClick={async () => {
+                if (await confirm({ title: '¿Desvincular Telegram?', message: 'Dejarás de recibir avisos y el bot no responderá a tus comandos hasta que lo vuelvas a vincular.', confirmText: 'Desvincular' })) run('unlink', () => api('POST', '/telegram/unlink'), 'Telegram desvinculado')
+              }}
+            >
+              Desvincular
+            </Button>
+          </div>
+          <p className="text-[11px] text-slate-500">Comandos: /hoy · /semana · /examenes · /maquinas · /moodle · /ayuda</p>
+        </div>
+      )}
+    </Section>
+  )
 }
 
 function MoodleSection() {
@@ -186,7 +301,7 @@ export default function Settings() {
           <ol className="mb-3 list-decimal space-y-1 pl-5 text-[12px] text-slate-600">
             <li>En la consola de tu nodo Proxmox (Shell), crea un usuario, un rol y un token:</li>
           </ol>
-          <Code>{`pveum role add TuronetLab -privs "VM.Audit VM.PowerMgmt Sys.Audit Datastore.Audit"
+          <Code>{`pveum role add TuronetLab -privs "VM.Audit VM.PowerMgmt Sys.Audit Datastore.Audit VM.Snapshot VM.Snapshot.Rollback"
 pveum user add turonetlab@pve --comment "Panel Turonet Lab"
 pveum acl modify / -user turonetlab@pve -role TuronetLab
 pveum user token add turonetlab@pve panel --privsep 1
@@ -239,7 +354,10 @@ pveum acl modify / -token 'turonetlab@pve!panel' -role TuronetLab`}</Code>
           </Section>
         </div>
       </div>
-      <MoodleSection />
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <TelegramSection />
+        <MoodleSection />
+      </div>
     </div>
   )
 }

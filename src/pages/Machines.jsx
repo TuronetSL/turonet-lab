@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   Boxes, Cpu, ExternalLink, HardDrive, ListTodo, Loader2, MemoryStick, Monitor, NotebookPen, Pencil, Play, Power, PowerOff,
-  RotateCw, Server, Star, Clock, Zap, Copy, ShieldCheck,
+  RotateCw, Server, Star, Clock, Zap, Copy, ShieldCheck, Camera, History, RotateCcw,
 } from 'lucide-react'
 import { GlassCard, PageTitle, Pill, StatusDot, ease } from '../components/ui.jsx'
 import { ActionsMenu, Button, Drawer, EmptyState, Field, Input, SearchInput, Textarea, Toggle, useConfirm, useToast } from '../components/kit.jsx'
@@ -177,6 +177,7 @@ function VmCard({ vm, index, onOpen }) {
           <ActionsMenu
             items={[
               { label: 'Detalles y notas', icon: Pencil, onClick: () => onOpen(vm.vmid) },
+              !vm.template && { label: 'Snapshots', icon: Camera, onClick: () => onOpen(vm.vmid) },
               on && !vm.template && !vm.self && { label: 'Forzar apagado', icon: Zap, danger: true, onClick: () => doPower(vm, 'stop') },
               link && { label: 'Abrir en Proxmox', icon: ExternalLink, onClick: () => window.open(link, '_blank', 'noopener') },
             ]}
@@ -215,6 +216,159 @@ function NodeCard({ node, delay }) {
         ))}
       </div>
     </GlassCard>
+  )
+}
+
+const pad2 = (n) => String(n).padStart(2, '0')
+const suggestName = () => {
+  const d = new Date()
+  return `antes_${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}_${pad2(d.getHours())}${pad2(d.getMinutes())}`
+}
+
+function SnapshotsPanel({ vm }) {
+  const { snapshots, status } = useProxmox()
+  const toast = useToast()
+  const confirm = useConfirm()
+  const [list, setList] = useState(null)
+  const [error, setError] = useState('')
+  const [creating, setCreating] = useState(false)
+  const [working, setWorking] = useState(null) // snapshot name being restored/deleted, or 'new'
+  const [f, setF] = useState({ name: suggestName(), description: '', vmstate: false })
+  const on = vm.status === 'running'
+
+  const load = async () => {
+    try {
+      setList(await snapshots.list(vm))
+      setError('')
+    } catch (e) {
+      setError(e.message)
+      setList([])
+    }
+  }
+  useEffect(() => {
+    load()
+  }, [vm.vmid]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const create = async (e) => {
+    e?.preventDefault()
+    if (!/^[A-Za-z][A-Za-z0-9_-]{1,39}$/.test(f.name)) return toast('Nombre: empieza por letra; solo letras, números, - y _', 'error')
+    setWorking('new')
+    try {
+      const r = await snapshots.create(vm, f)
+      toast(r?.pending ? `Snapshot “${f.name}” en curso: Proxmox lo terminará en segundo plano` : `Snapshot “${f.name}” creado`)
+      setCreating(false)
+      setF({ name: suggestName(), description: '', vmstate: false })
+      await load()
+    } catch (err) {
+      toast(err.message, 'error')
+    } finally {
+      setWorking(null)
+    }
+  }
+
+  const rollback = async (s) => {
+    const ok = await confirm({
+      title: `¿Volver a “${s.name}”?`,
+      message: `${vm.name} volverá exactamente al estado del ${new Date(s.snaptime * 1000).toLocaleString('es-ES')}. Se perderá todo lo que hayas cambiado desde entonces (archivos, configuración, programas instalados).${on && !s.vmstate ? ' La máquina se apagará durante la restauración y quedará apagada.' : ''} Si quieres conservar el estado actual, haz antes otro snapshot.`,
+      confirmText: 'Restaurar snapshot',
+    })
+    if (!ok) return
+    setWorking(s.name)
+    try {
+      await snapshots.rollback(vm, s.name)
+      toast(`${vm.name} restaurada a “${s.name}”`)
+      await load()
+    } catch (err) {
+      toast(err.message, 'error')
+    } finally {
+      setWorking(null)
+    }
+  }
+
+  const remove = async (s) => {
+    const ok = await confirm({ title: `¿Eliminar el snapshot “${s.name}”?`, message: 'La máquina no cambia: solo se borra este punto de restauración y se libera su espacio. No se puede deshacer.' })
+    if (!ok) return
+    setWorking(s.name)
+    try {
+      await snapshots.remove(vm, s.name)
+      toast(`Snapshot “${s.name}” eliminado`)
+      await load()
+    } catch (err) {
+      toast(err.message, 'error')
+    } finally {
+      setWorking(null)
+    }
+  }
+
+  return (
+    <div className="mb-6">
+      <div className="mb-2 flex items-center justify-between">
+        <h4 className="text-[12px] font-semibold uppercase tracking-wide text-slate-400">Snapshots {list && `(${list.length})`}</h4>
+        {!vm.template && !creating && <Button size="sm" variant="soft" icon={Camera} onClick={() => setCreating(true)}>Nuevo snapshot</Button>}
+      </div>
+      <p className="mb-3 text-[11px] text-slate-500">Un punto de restauración: hazlo antes de una práctica arriesgada y, si rompes algo, vuelve atrás en segundos.</p>
+
+      <AnimatePresence>
+        {creating && (
+          <motion.form
+            onSubmit={create}
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="mb-3 space-y-2 overflow-hidden rounded-2xl bg-indigo-50/60 p-3"
+          >
+            <Input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value.replace(/\s/g, '_') })} placeholder="nombre_del_snapshot" className="font-mono !text-[12px]" autoFocus />
+            <Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} placeholder="Descripción (p. ej. Antes de configurar las VLANs)" />
+            {vm.type === 'qemu' && on && (
+              <Toggle size="sm" checked={f.vmstate} onChange={(v) => setF({ ...f, vmstate: v })} label="Guardar también la RAM (vuelve con los programas abiertos; tarda más y ocupa más)" />
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <Button size="sm" onClick={() => setCreating(false)} disabled={working === 'new'}>Cancelar</Button>
+              <Button size="sm" variant="primary" type="submit" icon={working === 'new' ? Loader2 : Camera} disabled={working === 'new'}>{working === 'new' ? 'Creando…' : 'Crear snapshot'}</Button>
+            </div>
+          </motion.form>
+        )}
+      </AnimatePresence>
+
+      {list === null ? (
+        <p className="text-[12px] text-slate-400">Cargando…</p>
+      ) : error ? (
+        <p className="rounded-xl bg-rose-50 px-3 py-2 text-[12px] text-rose-700">{error}</p>
+      ) : list.length === 0 ? (
+        <p className="rounded-xl bg-slate-50 px-3 py-3 text-[12px] text-slate-500">Esta máquina no tiene snapshots.</p>
+      ) : (
+        <ul className="space-y-1.5">
+          {list.map((s) => (
+            <li key={s.name} className="flex items-start gap-3 rounded-xl bg-slate-50 px-3 py-2.5">
+              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white text-indigo-500 shadow-sm"><History size={14} /></span>
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-1.5 font-mono text-[12px] font-semibold text-slate-800">
+                  {s.name}
+                  {s.vmstate && <Pill tone="violet">con RAM</Pill>}
+                </p>
+                <p className="text-[11px] text-slate-500">{s.snaptime ? new Date(s.snaptime * 1000).toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}</p>
+                {s.description && <p className="mt-0.5 text-[11px] text-slate-600">{s.description}</p>}
+              </div>
+              <div className="flex shrink-0 flex-col items-end gap-1">
+                {working === s.name ? (
+                  <span className="flex items-center gap-1 text-[11px] text-indigo-500"><Loader2 size={12} className="animate-spin" /> Trabajando…</span>
+                ) : (
+                  <>
+                    {vm.self ? (
+                      <span className="text-[10px] text-slate-400" title="Restaurar el contenedor del panel lo reiniciaría a mitad">Restaurar desde Proxmox</span>
+                    ) : (
+                      <Button size="sm" icon={RotateCcw} onClick={() => rollback(s)} disabled={!!working}>Restaurar</Button>
+                    )}
+                    <button onClick={() => remove(s)} disabled={!!working} className="text-[11px] text-slate-400 hover:text-rose-600 disabled:opacity-40">Eliminar</button>
+                  </>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {status?.mode === 'demo' && <p className="mt-2 text-[11px] text-slate-400">Modo demo: los snapshots son simulados.</p>}
+    </div>
   )
 }
 
@@ -294,6 +448,8 @@ function VmDrawer({ vmid, onClose }) {
           <div className="text-[12px] font-semibold"><VmIps vm={vm} /></div>
         </div>
       </div>
+
+      <SnapshotsPanel vm={vm} />
 
       <h4 className="mb-3 text-[12px] font-semibold uppercase tracking-wide text-slate-400">Tus notas sobre esta máquina</h4>
       <div className="mb-6 space-y-3">

@@ -92,6 +92,42 @@ function createReal({ url, tokenId, secret, insecure }) {
     async power(node, type, vmid, action) {
       return call('POST', `/nodes/${node}/${type}/${vmid}/status/${action}`, {})
     },
+
+    // ——— Snapshots ———
+    async snapshots(node, type, vmid) {
+      const list = await call('GET', `/nodes/${node}/${type}/${vmid}/snapshot`)
+      return (list || [])
+        .filter((s) => s.name !== 'current')
+        .map((s) => ({ name: s.name, description: s.description || '', snaptime: s.snaptime || 0, parent: s.parent || null, vmstate: !!s.vmstate }))
+        .sort((a, b) => b.snaptime - a.snaptime)
+    },
+    async createSnapshot(node, type, vmid, { name, description, vmstate }) {
+      const form = { snapname: name }
+      if (description) form.description = description
+      if (type === 'qemu' && vmstate) form.vmstate = '1'
+      return waitTask(node, await call('POST', `/nodes/${node}/${type}/${vmid}/snapshot`, form))
+    },
+    async rollbackSnapshot(node, type, vmid, name) {
+      return waitTask(node, await call('POST', `/nodes/${node}/${type}/${vmid}/snapshot/${encodeURIComponent(name)}/rollback`, {}))
+    },
+    async deleteSnapshot(node, type, vmid, name) {
+      return waitTask(node, await call('DELETE', `/nodes/${node}/${type}/${vmid}/snapshot/${encodeURIComponent(name)}`))
+    },
+  }
+
+  /** Proxmox runs snapshot jobs as background tasks: wait until it finishes (or give up after 3 min). */
+  async function waitTask(node, upid, timeoutMs = 180000) {
+    if (typeof upid !== 'string' || !upid.startsWith('UPID:')) return { ok: true }
+    const until = Date.now() + timeoutMs
+    while (Date.now() < until) {
+      const st = await call('GET', `/nodes/${node}/tasks/${encodeURIComponent(upid)}/status`)
+      if (st?.status === 'stopped') {
+        if (st.exitstatus && st.exitstatus !== 'OK') throw httpError(500, `Proxmox: ${st.exitstatus}`)
+        return { ok: true }
+      }
+      await new Promise((r) => setTimeout(r, 1000))
+    }
+    return { ok: true, pending: true } // still running: it will finish on its own
   }
 }
 
@@ -116,6 +152,11 @@ function createDemo() {
   ].map((m, i) => ({ ...m, started: m.on ? now() - (3 + i * 7) * 3600 - i * 1234 : 0, cpu: 0.05 + (i % 3) * 0.04, memFrac: 0.35 + (i % 4) * 0.1, pending: null }))
 
   const nodeStarted = now() - 12 * 86400 - 5 * 3600
+  const snaps = new Map([
+    [100, [{ name: 'instalacion_limpia', description: 'Debian recién instalado', snaptime: now() - 20 * 86400, parent: null, vmstate: false },
+           { name: 'antes_bind9', description: 'Antes de configurar las zonas DNS', snaptime: now() - 3 * 86400, parent: 'instalacion_limpia', vmstate: false }]],
+    [102, [{ name: 'apache_ok', description: 'Apache funcionando con el virtualhost', snaptime: now() - 6 * 86400, parent: null, vmstate: false }]],
+  ])
   const history = Array.from({ length: 70 }, (_, i) => ({ t: now() - (70 - i) * 60, cpu: 0.12 + Math.sin(i / 6) * 0.05 + Math.random() * 0.04 }))
 
   const wiggle = (v, amt, min, max) => Math.min(max, Math.max(min, v + (Math.random() - 0.5) * amt))
@@ -177,6 +218,28 @@ function createDemo() {
         if (action === 'reboot' && m.on) m.started = now()
       }, action === 'stop' ? 600 : 2500)
       return `UPID:pve:demo:${action}:${vmid}`
+    },
+
+    async snapshots(_node, _type, vmid) {
+      return [...(snaps.get(Number(vmid)) || [])].sort((a, b) => b.snaptime - a.snaptime)
+    },
+    async createSnapshot(_node, type, vmid, { name, description, vmstate }) {
+      const list = snaps.get(Number(vmid)) || []
+      if (list.some((s) => s.name === name)) throw httpError(400, `Proxmox: ya existe un snapshot llamado '${name}'`)
+      await new Promise((r) => setTimeout(r, 1200))
+      list.push({ name, description: description || '', snaptime: now(), parent: list.at(-1)?.name || null, vmstate: type === 'qemu' && !!vmstate })
+      snaps.set(Number(vmid), list)
+      return { ok: true }
+    },
+    async rollbackSnapshot(_node, _type, vmid, name) {
+      if (!(snaps.get(Number(vmid)) || []).some((s) => s.name === name)) throw httpError(404, 'Snapshot no encontrado')
+      await new Promise((r) => setTimeout(r, 1500))
+      return { ok: true }
+    },
+    async deleteSnapshot(_node, _type, vmid, name) {
+      snaps.set(Number(vmid), (snaps.get(Number(vmid)) || []).filter((s) => s.name !== name))
+      await new Promise((r) => setTimeout(r, 800))
+      return { ok: true }
     },
   }
 }
