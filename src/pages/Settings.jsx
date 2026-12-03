@@ -114,6 +114,7 @@ function TelegramSection() {
                 <Toggle size="sm" checked={st.prefs.vmAlertsPanel !== false} onChange={(v) => setPref({ vmAlertsPanel: v })} label="Incluir también las que apago yo desde el panel" />
               </div>
             )}
+            <div><Toggle size="sm" checked={st.prefs.monitors !== false} onChange={(v) => setPref({ monitors: v })} label="Avisarme cuando un servicio del monitor se caiga o se recupere" /></div>
             <div><Toggle size="sm" checked={st.prefs.netNew !== false} onChange={(v) => setPref({ netNew: v })} label="Avisarme cuando aparezca un equipo nuevo en mi red" /></div>
           </div>
           <div className="flex flex-wrap gap-2">

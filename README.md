@@ -7,7 +7,7 @@ Panel personal para estudiar 1º de ASIR y controlar tu homelab de Proxmox desde
 - **Tareas y exámenes**: tablero con arrastrar y soltar. Cada práctica se puede vincular a la VM donde la haces.
 - **Apuntes**: procedimientos con comandos y bloques de código copiables.
 - **Estudio**: temporizador pomodoro y estadísticas de horas.
-- **Herramientas**: calculadora de subredes, conversor, diagnóstico de red (ping, puertos, DNS, traceroute desde el servidor), inventario de red, chuletas de comandos (Linux, PowerShell, Cisco IOS y las tuyas) y Wake-on-LAN.
+- **Herramientas**: calculadora de subredes, conversor, diagnóstico de red (ping, puertos, DNS, traceroute desde el servidor), monitor de servicios, inventario de red, chuletas de comandos (Linux, PowerShell, Cisco IOS y las tuyas) y Wake-on-LAN.
 - **App móvil**: se instala en el móvil como una app (PWA), con barra de navegación inferior.
 
 ```
@@ -242,6 +242,8 @@ En **Máquinas → (una máquina) → Snapshots** puedes crear un punto de resta
 
 ## 7. Herramientas de red y Wake-on-LAN
 
+- **Monitor de servicios**: comprueba cada minuto (o lo que elijas, desde 20 s) que tus servicios responden: webs HTTP/HTTPS (con código esperado y texto que debe aparecer), puertos TCP (SSH, bases de datos, RDP…), ping y servidores DNS (con la respuesta esperada). Guarda 30 días de historial, calcula la disponibilidad (24 h, 7 y 30 días) y apunta cada caída con su duración. Lo da por caído tras varios fallos seguidos (2 por defecto) para no dar falsas alarmas, y avisa por Telegram al caer y al recuperarse, y si un certificado HTTPS caduca en menos de 14 días. Acepta certificados autofirmados como el de Proxmox. Hay plantillas para los servicios típicos y un botón **Probar** para comprobarlo antes de guardar. El Dashboard muestra un resumen.
+
 - **Inventario de red**: el servidor hace ping a toda tu red (cada 15 min por defecto) y lee su tabla ARP, así que también ve los equipos que bloquean el ping. Muestra IP, MAC, fabricante y nombre (DNS inverso o NetBIOS). Le puedes poner nombre, tipo y notas a cada equipo. Si aparece uno desconocido, se marca como **Nuevo** y te avisa por Telegram (Ajustes → Avisos por Telegram). El primer escaneo da todo por conocido. La lista de fabricantes (de Wireshark, unos 3 MB) se descarga en `data/manuf.txt` y se renueva cada 60 días. Los móviles suelen usar una **MAC privada** (aleatoria), que no dice el fabricante y puede cambiar.
 
 - **Diagnóstico de red**: el ping, el escaneo de puertos, las consultas DNS y el traceroute se lanzan **desde el servidor** (el contenedor), no desde tu navegador. `install.sh` instala `ping` y `traceroute` y permite el ping al usuario del servicio. Úsalo solo con equipos de tu red.
@@ -285,11 +287,12 @@ server/
   proxmox.js   Cliente de la API de Proxmox + modo demo
   nettools.js  Ping, puertos, DNS, traceroute y Wake-on-LAN
   netscan.js   Inventario de red: barrido, ARP, fabricantes y avisos
+  monitor.js   Monitor de servicios: comprobaciones, historial, caídas y avisos
 src/
   data.jsx     Llamadas a la API y estado compartido
   pages/       Dashboard, Máquinas, Asignaturas, Tareas, Apuntes, Estudio, Ajustes
   components/  Componentes reutilizables (tarjetas, modales, gráficos…)
 ```
 
-Tablas: `subjects` → `topics` (1:N, borrado en cascada) · `tasks` (FK a subjects, topics y VMID) · `notes` · `sessions` · `vm_meta` (tus notas por VMID) · `snippets` (tus comandos) · `wol_devices` · `network_devices` (inventario de red) · `settings` (clave/valor).
+Tablas: `subjects` → `topics` (1:N, borrado en cascada) · `tasks` (FK a subjects, topics y VMID) · `notes` · `sessions` · `vm_meta` (tus notas por VMID) · `snippets` (tus comandos) · `wol_devices` · `network_devices` (inventario de red) · `monitors`, `monitor_checks`, `monitor_incidents` (monitor de servicios) · `settings` (clave/valor).
 Ábrelas con `sqlite3 data/turonet-lab.db` o con DB Browser for SQLite: buen material para Gestión de Bases de Datos.

@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
-import { CalendarClock, ChevronRight, Clock, Flame, ListTodo, NotebookPen, Play, Plus, Radio, Server, Timer } from 'lucide-react'
+import { CalendarClock, ChevronRight, Clock, Flame, HeartPulse, ListTodo, NotebookPen, Play, Plus, Radio, Server, Timer } from 'lucide-react'
 import { CountUp, GlassCard, PageTitle, Pill, StatusDot, ease, formatNumber } from '../components/ui.jsx'
 import { Button, IconButton } from '../components/kit.jsx'
 import { LiveLine, MiniBars, Sparkline } from '../components/charts.jsx'
 import { Bar, DoneCheck, isDone, SubjectBadge, SubjectIcon } from '../components/common.jsx'
 import { SelfPill, usePowerAction, VmTypeIcon } from './Machines.jsx'
-import { daysUntil, dueLabel, formatBytes, formatDate, formatMinutes, formatUptime, isOpen, typeOf, useData, useLookups, useProxmox } from '../data.jsx'
+import { api, daysUntil, dueLabel, formatBytes, formatDate, formatMinutes, formatUptime, isOpen, typeOf, useData, useLookups, useProxmox } from '../data.jsx'
 import { useTimer } from '../timer.jsx'
 import { useNav } from '../nav.jsx'
 import { getColor } from '../icons.js'
@@ -46,6 +46,42 @@ function StatCard({ icon: Icon, title, children, sub, chart, delay, onClick }) {
           <div className="w-24 min-w-0 shrink">{chart}</div>
         </div>
         <p className="mt-3 text-[11px] text-slate-500">{sub}</p>
+      </button>
+    </GlassCard>
+  )
+}
+
+/** Service monitor summary: only shown once you have monitors. */
+function ServicesCard() {
+  const { navigate } = useNav()
+  const [s, setS] = useState(null)
+  useEffect(() => {
+    const load = () => api('GET', '/monitors/summary').then(setS).catch(() => {})
+    load()
+    const id = setInterval(load, 30000)
+    return () => clearInterval(id)
+  }, [])
+  if (!s?.total) return null
+  const active = s.total - s.paused
+  return (
+    <GlassCard delay={0.25} className="self-start p-5">
+      <button onClick={() => navigate('monitor')} className="w-full text-left">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="flex items-center gap-2 text-[14px] font-semibold text-slate-900"><HeartPulse size={15} className="text-indigo-500" /> Servicios</h3>
+          <span className={`text-[12px] font-semibold ${s.down ? 'text-rose-600' : 'text-emerald-600'}`}>{s.up}/{active} funcionan</span>
+        </div>
+        {s.down === 0 ? (
+          <p className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-[12px] font-medium text-emerald-700"><StatusDot tone="green" /> Todo responde correctamente</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {s.downList.slice(0, 4).map((m) => (
+              <li key={m.id} className="rounded-xl bg-rose-50 px-3 py-2 text-[12px] text-rose-700">
+                <span className="flex items-center gap-2 font-semibold"><span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" /> {m.name} está caído</span>
+                {m.last_error && <span className="block truncate pl-4 text-[11px] opacity-80">{m.last_error}</span>}
+              </li>
+            ))}
+          </ul>
+        )}
       </button>
     </GlassCard>
   )
@@ -318,6 +354,7 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 content-start gap-5 lg:grid-cols-2 xl:col-span-4 xl:grid-cols-1">
         <ServerMonitor />
+        <ServicesCard />
         <Upcoming />
       </div>
     </div>

@@ -23,8 +23,9 @@ import NetDiag from './pages/tools/NetDiag.jsx'
 import Cheatsheets from './pages/tools/Cheatsheets.jsx'
 import WakeOnLan from './pages/tools/WakeOnLan.jsx'
 import NetInventory from './pages/tools/NetInventory.jsx'
+import Monitor from './pages/tools/Monitor.jsx'
 
-const PAGES = { dashboard: Dashboard, maquinas: Machines, asignaturas: Subjects, tareas: Tasks, calendario: Calendar, apuntes: Notes, estudio: Study, ajustes: Settings, subredes: Subnets, conversor: BaseConverter, diagnostico: NetDiag, inventario: NetInventory, chuletas: Cheatsheets, wol: WakeOnLan }
+const PAGES = { dashboard: Dashboard, maquinas: Machines, asignaturas: Subjects, tareas: Tasks, calendario: Calendar, apuntes: Notes, estudio: Study, ajustes: Settings, subredes: Subnets, conversor: BaseConverter, diagnostico: NetDiag, inventario: NetInventory, monitor: Monitor, chuletas: Cheatsheets, wol: WakeOnLan }
 
 /** If a page crashes, show the error there instead of leaving the whole panel blank. */
 class PageErrorBoundary extends Component {

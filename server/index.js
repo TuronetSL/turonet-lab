@@ -12,6 +12,7 @@ import { createMoodle } from './moodle.js'
 import { createTelegram } from './telegram.js'
 import * as net from './nettools.js'
 import { createNetscan } from './netscan.js'
+import { createMonitor } from './monitor.js'
 
 const app = express()
 const pve = createProxmox()
@@ -26,6 +27,7 @@ async function syncMoodle({ notify = true } = {}) {
   if (notify) telegram.onMoodleSync(r).catch(() => {})
   return r
 }
+const monitor = createMonitor({ onChange: (m, info) => telegram.onMonitorChange(m, info), onCertWarning: (m, days) => telegram.onCertWarning(m, days) })
 const netscan = createNetscan({ pve, onNewDevices: (list) => telegram.onNewDevices(list) })
 const PASSWORD = process.env.PANEL_PASSWORD || ''
 const sessions = new Set()
@@ -250,6 +252,15 @@ app.post('/api/netscan/known-all', wrap(() => netscan.markAllKnown()))
 app.put('/api/netscan/devices/:id', wrap((req) => netscan.updateDevice(idParam(req), req.body || {})))
 app.delete('/api/netscan/devices/:id', wrap((req) => netscan.removeDevice(idParam(req))))
 
+// ——— Service monitor ———
+app.get('/api/monitors', wrap(() => monitor.list()))
+app.get('/api/monitors/summary', wrap(() => monitor.summary()))
+app.post('/api/monitors', wrap((req) => monitor.create(req.body || {})))
+app.post('/api/monitors/test', wrap(limited((b) => monitor.test(b))))
+app.put('/api/monitors/:id', wrap((req) => monitor.update(idParam(req), req.body || {})))
+app.delete('/api/monitors/:id', wrap((req) => monitor.remove(idParam(req))))
+app.post('/api/monitors/:id/check', wrap((req) => monitor.checkNow(idParam(req))))
+
 // ——— Telegram ———
 app.get('/api/telegram', wrap(() => telegram.status()))
 app.post('/api/telegram/pair', wrap(() => telegram.startPairing()))
@@ -320,6 +331,7 @@ app.listen(PORT, HOST, () => {
   }
   if (telegram.configured) telegram.start()
   netscan.start()
+  monitor.start()
 })
 
 if (tlsReady) {

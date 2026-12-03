@@ -5,7 +5,7 @@ import { db, getSettings } from './db.js'
 
 const KEY = { chat: 'telegramChatId', prefs: 'telegramPrefs', lastDaily: 'telegramLastDaily' }
 // vmAlertsPanel: also tell about machines you shut down yourself from the panel
-const DEFAULT_PREFS = { daily: true, dailyTime: '08:00', moodle: true, vmAlerts: true, vmAlertsPanel: true, netNew: true }
+const DEFAULT_PREFS = { daily: true, dailyTime: '08:00', moodle: true, vmAlerts: true, vmAlertsPanel: true, netNew: true, monitors: true }
 const OPEN = "status IN ('pendiente', 'en_curso')"
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -330,6 +330,7 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
       if (typeof patch.vmAlerts === 'boolean') next.vmAlerts = patch.vmAlerts
       if (typeof patch.vmAlertsPanel === 'boolean') next.vmAlertsPanel = patch.vmAlertsPanel
       if (typeof patch.netNew === 'boolean') next.netNew = patch.netNew
+      if (typeof patch.monitors === 'boolean') next.monitors = patch.monitors
       if (typeof patch.dailyTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(patch.dailyTime)) {
         if (patch.dailyTime !== next.dailyTime) setKey(KEY.lastDaily, null) // allow today's digest at the new time
         next.dailyTime = patch.dailyTime
@@ -344,6 +345,23 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
     async sendDigest() {
       if (!chatId()) throw Object.assign(new Error('Primero vincula tu chat'), { status: 400 })
       await send(digest())
+    },
+    /** Service monitor: a service went down or came back. */
+    async onMonitorChange(m, { status, error, downFor }) {
+      if (!prefs().monitors || !chatId()) return
+      const what = m.type === 'http' ? m.target : m.type === 'tcp' ? `${m.target}:${m.port}` : m.type === 'dns' ? `DNS ${m.target} (${m.query})` : `ping ${m.target}`
+      const time = new Intl.DateTimeFormat('es-ES', { timeZone, hour: '2-digit', minute: '2-digit' }).format(new Date())
+      if (status === 'down') {
+        await safeSend(`🔴 <b>${esc(m.name)}</b> está caído (${time})\n<code>${esc(what)}</code>\n${esc(error || '')}`)
+      } else {
+        const dur = downFor == null ? '' : downFor < 60 ? ` tras ${downFor} s caído` : downFor < 3600 ? ` tras ${Math.round(downFor / 60)} min caído` : ` tras ${(downFor / 3600).toFixed(1)} h caído`
+        await safeSend(`🟢 <b>${esc(m.name)}</b> vuelve a funcionar${dur}.`)
+      }
+    },
+    /** Service monitor: an HTTPS certificate is about to expire. */
+    async onCertWarning(m, days) {
+      if (!prefs().monitors || !chatId()) return
+      await safeSend(days < 0 ? `🔒 El certificado HTTPS de <b>${esc(m.name)}</b> ha caducado.` : `🔒 El certificado HTTPS de <b>${esc(m.name)}</b> caduca en ${days} días.`)
     },
     /** Called by the network inventory when unknown devices show up on the LAN. */
     async onNewDevices(list) {

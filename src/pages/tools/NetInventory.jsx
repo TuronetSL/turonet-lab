@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Activity, Box, CheckCheck, CircleCheck, CircleHelp, Cpu, Lightbulb, Loader2, Monitor, Pencil, Printer, Radar, Router, ScanSearch, Server, Settings2, Smartphone, Trash2, Tv, Zap } from 'lucide-react'
+import { Activity, Box, HeartPulse, CheckCheck, CircleCheck, CircleHelp, Cpu, Lightbulb, Loader2, Monitor, Pencil, Printer, Radar, Router, ScanSearch, Server, Settings2, Smartphone, Trash2, Tv, Zap } from 'lucide-react'
 import { GlassCard, PageTitle, Pill, SegmentedToggle } from '../../components/ui.jsx'
 import { ActionsMenu, Button, EmptyState, Field, Input, Modal, SearchInput, Select, Textarea, Toggle, useConfirm, useToast } from '../../components/kit.jsx'
 import { api, useData } from '../../data.jsx'
@@ -151,6 +151,7 @@ function DeviceRow({ d, index, cidr, onChange, onEdit }) {
             { label: 'Editar', icon: Pencil, onClick: () => onEdit(d) },
             { label: pinging ? 'Haciendo ping…' : 'Hacer ping', icon: Activity, onClick: ping },
             { label: 'Escanear puertos', icon: Radar, onClick: () => navigate('diagnostico', { host: d.ip, tab: 'ports' }) },
+            { label: 'Vigilar en el monitor', icon: HeartPulse, onClick: () => navigate('monitor', { host: d.ip, name: title(d) }) },
             { label: 'Añadir a Wake-on-LAN', icon: Zap, onClick: toWol },
             { label: 'Quitar de la lista', icon: Trash2, danger: true, onClick: del },
           ]}

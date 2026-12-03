@@ -102,6 +102,50 @@ CREATE TABLE IF NOT EXISTS network_devices (
   first_seen  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   last_seen   TEXT
 );
+-- Monitor de servicios: qué comprobar y su estado actual
+CREATE TABLE IF NOT EXISTS monitors (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  name          TEXT NOT NULL,
+  type          TEXT NOT NULL,             -- http | tcp | ping | dns
+  target        TEXT NOT NULL,             -- URL (http), equipo (tcp/ping) o servidor DNS (dns)
+  port          INTEGER,
+  query         TEXT,                      -- dns: nombre a consultar
+  record_type   TEXT DEFAULT 'A',
+  expected      TEXT,                      -- http: texto que debe aparecer · dns: valor esperado
+  status_codes  TEXT DEFAULT '200-399',
+  ignore_tls    INTEGER DEFAULT 1,
+  interval_sec  INTEGER DEFAULT 60,
+  timeout_ms    INTEGER DEFAULT 5000,
+  retries       INTEGER DEFAULT 2,         -- fallos seguidos para darlo por caído
+  notify        INTEGER DEFAULT 1,
+  enabled       INTEGER DEFAULT 1,
+  status        TEXT DEFAULT 'pending',    -- pending | up | down | paused
+  fails         INTEGER DEFAULT 0,
+  latency       INTEGER,
+  last_error    TEXT,
+  last_check    TEXT,
+  last_change   TEXT,
+  cert_expires  TEXT,
+  cert_alerted  TEXT,
+  created_at    TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+-- Cada comprobación (se guardan 30 días) y cada caída
+CREATE TABLE IF NOT EXISTS monitor_checks (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  monitor_id  INTEGER NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+  ts          INTEGER NOT NULL,            -- segundos Unix
+  ok          INTEGER NOT NULL,
+  latency     INTEGER,
+  error       TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_monitor_checks ON monitor_checks(monitor_id, ts);
+CREATE TABLE IF NOT EXISTS monitor_incidents (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  monitor_id  INTEGER NOT NULL REFERENCES monitors(id) ON DELETE CASCADE,
+  started_at  TEXT NOT NULL,
+  ended_at    TEXT,
+  error       TEXT
+);
 `)
 
 // Columns added after the first version (ALTER TABLE only if they're missing)
@@ -194,6 +238,7 @@ export function snapshot() {
     snippets: list('snippets'),
     wol_devices: list('wol_devices'),
     network_devices: db.prepare('SELECT * FROM network_devices ORDER BY id').all(),
+    monitors: db.prepare('SELECT * FROM monitors ORDER BY id').all(),
     settings: getSettings(),
   }
 }
@@ -205,7 +250,7 @@ export function restore(data) {
   const applied = db.prepare("SELECT key, value FROM settings WHERE key LIKE 'migration_%' OR key LIKE 'telegram%' OR key LIKE 'moodle%' OR key LIKE 'netscan%'").all()
   db.exec('BEGIN')
   try {
-    for (const t of ['sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings', 'snippets', 'wol_devices', 'network_devices']) db.exec(`DELETE FROM ${t}`)
+    for (const t of ['sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings', 'snippets', 'wol_devices', 'network_devices', 'monitors']) db.exec(`DELETE FROM ${t}`)
     const keep = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
     for (const m of applied) keep.run(m.key, m.value)
     const ins = (table, cols, rows) => {
@@ -220,6 +265,7 @@ export function restore(data) {
     ins('vm_meta', ['vmid', 'alias', 'purpose', 'subject_id', 'notes', 'favorite'], data.vm_meta)
     ins('snippets', ['id', ...TABLES.snippets, 'created_at'], data.snippets)
     ins('wol_devices', ['id', ...TABLES.wol_devices, 'created_at'], data.wol_devices)
+    ins('monitors', ['id', 'name', 'type', 'target', 'port', 'query', 'record_type', 'expected', 'status_codes', 'ignore_tls', 'interval_sec', 'timeout_ms', 'retries', 'notify', 'enabled', 'created_at'], data.monitors)
     ins('network_devices', ['id', 'mac', 'ip', 'hostname', 'vendor', 'name', 'kind', 'notes', 'vmid', 'known', 'online', 'first_seen', 'last_seen'], data.network_devices)
     setSettings(data.settings || {})
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('seeded', '1')").run()
