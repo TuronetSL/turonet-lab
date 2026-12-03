@@ -89,6 +89,14 @@ function createReal({ url, tokenId, secret, insecure }) {
         .filter((a) => a['ip-address-type'] === 'ipv4' && !a['ip-address'].startsWith('127.'))
         .map((a) => a['ip-address'])
     },
+    /** MAC addresses of a machine's network cards (from its config: net0, net1…). */
+    async macs(node, type, vmid) {
+      const cfg = await call('GET', `/nodes/${node}/${type}/${vmid}/config`)
+      return Object.entries(cfg || {})
+        .filter(([k]) => /^net\d+$/.test(k))
+        .map(([, v]) => String(v).match(/([0-9a-f]{2}(?::[0-9a-f]{2}){5})/i)?.[1]?.toUpperCase())
+        .filter(Boolean)
+    },
     async power(node, type, vmid, action) {
       return call('POST', `/nodes/${node}/${type}/${vmid}/status/${action}`, {})
     },
@@ -206,6 +214,9 @@ function createDemo() {
       if (!m || !m.on) return []
       if (m.type === 'qemu' && m.name.startsWith('win11')) throw httpError(500, 'QEMU guest agent is not running')
       return m.ip ? [m.ip] : []
+    },
+    async macs() {
+      return []
     },
     async power(_node, _type, vmid, action) {
       const m = machines.find((x) => x.vmid === Number(vmid))

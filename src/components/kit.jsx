@@ -271,9 +271,10 @@ export function ConfirmProvider({ children }) {
 export const useConfirm = () => useContext(ConfirmCtx)
 
 // ——— Misc ———
-export function ActionsMenu({ items }) {
+export function ActionsMenu({ items, onOpenChange }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
+  useEffect(() => onOpenChange?.(open), [open]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!open) return
     const h = (e) => ref.current && !ref.current.contains(e.target) && setOpen(false)

@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 
-const DB_PATH = resolve(process.env.DB_PATH || 'data/turonet-lab.db')
+export const DB_PATH = resolve(process.env.DB_PATH || 'data/turonet-lab.db')
 mkdirSync(dirname(DB_PATH), { recursive: true })
 
 export const db = new DatabaseSync(DB_PATH)
@@ -85,6 +85,22 @@ CREATE TABLE IF NOT EXISTS wol_devices (
   broadcast   TEXT DEFAULT '255.255.255.255',
   host        TEXT,
   created_at  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+-- Equipos vistos en tu red (Herramientas → Inventario de red). Uno por MAC.
+CREATE TABLE IF NOT EXISTS network_devices (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  mac         TEXT NOT NULL UNIQUE,
+  ip          TEXT,
+  hostname    TEXT,
+  vendor      TEXT,
+  name        TEXT,
+  kind        TEXT,
+  notes       TEXT,
+  vmid        INTEGER,
+  known       INTEGER DEFAULT 0,
+  online      INTEGER DEFAULT 0,
+  first_seen  TEXT DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  last_seen   TEXT
 );
 `)
 
@@ -177,6 +193,7 @@ export function snapshot() {
     vm_meta: db.prepare('SELECT * FROM vm_meta').all(),
     snippets: list('snippets'),
     wol_devices: list('wol_devices'),
+    network_devices: db.prepare('SELECT * FROM network_devices ORDER BY id').all(),
     settings: getSettings(),
   }
 }
@@ -185,10 +202,10 @@ export function snapshot() {
 export function restore(data) {
   // Keep the record of migrations already applied, so importing doesn't re-run them
   // (also Telegram link and Moodle course mapping: they belong to this server, not to the backup)
-  const applied = db.prepare("SELECT key, value FROM settings WHERE key LIKE 'migration_%' OR key LIKE 'telegram%' OR key LIKE 'moodle%'").all()
+  const applied = db.prepare("SELECT key, value FROM settings WHERE key LIKE 'migration_%' OR key LIKE 'telegram%' OR key LIKE 'moodle%' OR key LIKE 'netscan%'").all()
   db.exec('BEGIN')
   try {
-    for (const t of ['sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings', 'snippets', 'wol_devices']) db.exec(`DELETE FROM ${t}`)
+    for (const t of ['sessions', 'notes', 'tasks', 'topics', 'vm_meta', 'subjects', 'settings', 'snippets', 'wol_devices', 'network_devices']) db.exec(`DELETE FROM ${t}`)
     const keep = db.prepare('INSERT INTO settings (key, value) VALUES (?, ?)')
     for (const m of applied) keep.run(m.key, m.value)
     const ins = (table, cols, rows) => {
@@ -203,6 +220,7 @@ export function restore(data) {
     ins('vm_meta', ['vmid', 'alias', 'purpose', 'subject_id', 'notes', 'favorite'], data.vm_meta)
     ins('snippets', ['id', ...TABLES.snippets, 'created_at'], data.snippets)
     ins('wol_devices', ['id', ...TABLES.wol_devices, 'created_at'], data.wol_devices)
+    ins('network_devices', ['id', 'mac', 'ip', 'hostname', 'vendor', 'name', 'kind', 'notes', 'vmid', 'known', 'online', 'first_seen', 'last_seen'], data.network_devices)
     setSettings(data.settings || {})
     db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('seeded', '1')").run()
     db.exec('COMMIT')

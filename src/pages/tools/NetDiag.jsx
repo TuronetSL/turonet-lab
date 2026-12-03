@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { Activity, ChevronDown, Globe, Loader2, Play, Radar, Route, Server } from 'lucide-react'
 import { GlassCard, PageTitle, Pill } from '../../components/ui.jsx'
 import { Button, Input, Select, td, th, useToast } from '../../components/kit.jsx'
+import { useNav } from '../../nav.jsx'
 import { api, useLookups, useProxmox } from '../../data.jsx'
 
 const TABS = [
@@ -192,8 +193,10 @@ function TraceResult({ r }) {
 export default function NetDiag() {
   const toast = useToast()
   const targets = useTargets()
-  const [tab, setTab] = useState('ping')
-  const [host, setHost] = useState('')
+  const { params } = useNav()
+  // Other pages (e.g. Inventario de red) can open this one with a host and tab already chosen
+  const [tab, setTab] = useState(params?.tab || 'ping')
+  const [host, setHost] = useState(params?.host || '')
   const [count, setCount] = useState('4')
   const [preset, setPreset] = useState('comunes')
   const [customPorts, setCustomPorts] = useState('22,80,443')

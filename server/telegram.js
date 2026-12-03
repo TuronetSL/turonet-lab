@@ -5,7 +5,7 @@ import { db, getSettings } from './db.js'
 
 const KEY = { chat: 'telegramChatId', prefs: 'telegramPrefs', lastDaily: 'telegramLastDaily' }
 // vmAlertsPanel: also tell about machines you shut down yourself from the panel
-const DEFAULT_PREFS = { daily: true, dailyTime: '08:00', moodle: true, vmAlerts: true, vmAlertsPanel: true }
+const DEFAULT_PREFS = { daily: true, dailyTime: '08:00', moodle: true, vmAlerts: true, vmAlertsPanel: true, netNew: true }
 const OPEN = "status IN ('pendiente', 'en_curso')"
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -329,6 +329,7 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
       if (typeof patch.moodle === 'boolean') next.moodle = patch.moodle
       if (typeof patch.vmAlerts === 'boolean') next.vmAlerts = patch.vmAlerts
       if (typeof patch.vmAlertsPanel === 'boolean') next.vmAlertsPanel = patch.vmAlertsPanel
+      if (typeof patch.netNew === 'boolean') next.netNew = patch.netNew
       if (typeof patch.dailyTime === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(patch.dailyTime)) {
         if (patch.dailyTime !== next.dailyTime) setKey(KEY.lastDaily, null) // allow today's digest at the new time
         next.dailyTime = patch.dailyTime
@@ -343,6 +344,15 @@ export function createTelegram({ env = process.env, pve, isSelf, recentActions, 
     async sendDigest() {
       if (!chatId()) throw Object.assign(new Error('Primero vincula tu chat'), { status: 400 })
       await send(digest())
+    },
+    /** Called by the network inventory when unknown devices show up on the LAN. */
+    async onNewDevices(list) {
+      if (!prefs().netNew || !chatId() || !list.length) return
+      const shown = list.slice(0, 10)
+      const lines = shown.map((d) => `• <code>${esc(d.ip)}</code> ${d.hostname ? `<b>${esc(d.hostname)}</b> · ` : ''}${esc(d.vendor || 'fabricante desconocido')}\n    <code>${esc(d.mac)}</code>`)
+      const more = list.length > shown.length ? `\n… y ${list.length - shown.length} más` : ''
+      const title = list.length === 1 ? 'Equipo nuevo' : `${list.length} equipos nuevos`
+      await safeSend(`🆕 <b>${title} en tu red</b>\n\n${lines.join('\n')}${more}\n\nSi es tuyo, márcalo como conocido en Herramientas → Inventario de red.`)
     },
     /** Called after each Moodle sync: tell about new, still-pending tasks. */
     async onMoodleSync(result) {

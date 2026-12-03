@@ -11,6 +11,7 @@ import { createProxmox, POWER_ACTIONS } from './proxmox.js'
 import { createMoodle } from './moodle.js'
 import { createTelegram } from './telegram.js'
 import * as net from './nettools.js'
+import { createNetscan } from './netscan.js'
 
 const app = express()
 const pve = createProxmox()
@@ -25,6 +26,7 @@ async function syncMoodle({ notify = true } = {}) {
   if (notify) telegram.onMoodleSync(r).catch(() => {})
   return r
 }
+const netscan = createNetscan({ pve, onNewDevices: (list) => telegram.onNewDevices(list) })
 const PASSWORD = process.env.PANEL_PASSWORD || ''
 const sessions = new Set()
 
@@ -232,6 +234,22 @@ app.post('/api/tools/dns', wrap(limited((b) => net.dnsLookup(b.name, b.type, b.s
 app.post('/api/tools/traceroute', wrap(limited((b) => net.traceroute(b.host))))
 app.post('/api/tools/wol', wrap(limited((b) => net.wake(b.mac, b.broadcast, b.port))))
 
+// ——— Network inventory (devices on your LAN) ———
+const idParam = (req) => {
+  const n = Number(req.params.id)
+  if (!Number.isInteger(n)) throw Object.assign(new Error('ID no válido'), { status: 400 })
+  return n
+}
+app.get('/api/netscan', wrap(() => netscan.status()))
+app.post('/api/netscan/scan', wrap(async () => {
+  const result = await netscan.scan()
+  return { result, ...netscan.status() }
+}))
+app.put('/api/netscan/config', wrap((req) => netscan.setConfig(req.body || {})))
+app.post('/api/netscan/known-all', wrap(() => netscan.markAllKnown()))
+app.put('/api/netscan/devices/:id', wrap((req) => netscan.updateDevice(idParam(req), req.body || {})))
+app.delete('/api/netscan/devices/:id', wrap((req) => netscan.removeDevice(idParam(req))))
+
 // ——— Telegram ———
 app.get('/api/telegram', wrap(() => telegram.status()))
 app.post('/api/telegram/pair', wrap(() => telegram.startPairing()))
@@ -301,6 +319,7 @@ app.listen(PORT, HOST, () => {
     setInterval(run, minutes * 60000)
   }
   if (telegram.configured) telegram.start()
+  netscan.start()
 })
 
 if (tlsReady) {

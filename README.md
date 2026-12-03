@@ -7,7 +7,7 @@ Panel personal para estudiar 1º de ASIR y controlar tu homelab de Proxmox desde
 - **Tareas y exámenes**: tablero con arrastrar y soltar. Cada práctica se puede vincular a la VM donde la haces.
 - **Apuntes**: procedimientos con comandos y bloques de código copiables.
 - **Estudio**: temporizador pomodoro y estadísticas de horas.
-- **Herramientas**: calculadora de subredes, conversor, diagnóstico de red (ping, puertos, DNS, traceroute desde el servidor), chuletas de comandos (Linux, PowerShell, Cisco IOS y las tuyas) y Wake-on-LAN.
+- **Herramientas**: calculadora de subredes, conversor, diagnóstico de red (ping, puertos, DNS, traceroute desde el servidor), inventario de red, chuletas de comandos (Linux, PowerShell, Cisco IOS y las tuyas) y Wake-on-LAN.
 - **App móvil**: se instala en el móvil como una app (PWA), con barra de navegación inferior.
 
 ```
@@ -242,6 +242,8 @@ En **Máquinas → (una máquina) → Snapshots** puedes crear un punto de resta
 
 ## 7. Herramientas de red y Wake-on-LAN
 
+- **Inventario de red**: el servidor hace ping a toda tu red (cada 15 min por defecto) y lee su tabla ARP, así que también ve los equipos que bloquean el ping. Muestra IP, MAC, fabricante y nombre (DNS inverso o NetBIOS). Le puedes poner nombre, tipo y notas a cada equipo. Si aparece uno desconocido, se marca como **Nuevo** y te avisa por Telegram (Ajustes → Avisos por Telegram). El primer escaneo da todo por conocido. La lista de fabricantes (de Wireshark, unos 3 MB) se descarga en `data/manuf.txt` y se renueva cada 60 días. Los móviles suelen usar una **MAC privada** (aleatoria), que no dice el fabricante y puede cambiar.
+
 - **Diagnóstico de red**: el ping, el escaneo de puertos, las consultas DNS y el traceroute se lanzan **desde el servidor** (el contenedor), no desde tu navegador. `install.sh` instala `ping` y `traceroute` y permite el ping al usuario del servicio. Úsalo solo con equipos de tu red.
 - **Wake-on-LAN**: guarda tus equipos (nombre, MAC, broadcast) y enciéndelos con un clic. El equipo debe tener WoL activado en la BIOS y en la tarjeta de red, y estar en la misma red que el contenedor (o indica el broadcast de su red).
 
@@ -282,11 +284,12 @@ server/
   db.js        Esquema SQLite, consultas y datos iniciales de 1º ASIR
   proxmox.js   Cliente de la API de Proxmox + modo demo
   nettools.js  Ping, puertos, DNS, traceroute y Wake-on-LAN
+  netscan.js   Inventario de red: barrido, ARP, fabricantes y avisos
 src/
   data.jsx     Llamadas a la API y estado compartido
   pages/       Dashboard, Máquinas, Asignaturas, Tareas, Apuntes, Estudio, Ajustes
   components/  Componentes reutilizables (tarjetas, modales, gráficos…)
 ```
 
-Tablas: `subjects` → `topics` (1:N, borrado en cascada) · `tasks` (FK a subjects, topics y VMID) · `notes` · `sessions` · `vm_meta` (tus notas por VMID) · `snippets` (tus comandos) · `wol_devices` · `settings` (clave/valor).
+Tablas: `subjects` → `topics` (1:N, borrado en cascada) · `tasks` (FK a subjects, topics y VMID) · `notes` · `sessions` · `vm_meta` (tus notas por VMID) · `snippets` (tus comandos) · `wol_devices` · `network_devices` (inventario de red) · `settings` (clave/valor).
 Ábrelas con `sqlite3 data/turonet-lab.db` o con DB Browser for SQLite: buen material para Gestión de Bases de Datos.

@@ -26,10 +26,11 @@ if [ "$need_node" -eq 1 ]; then
 fi
 echo "    Node $(node --version)"
 
-echo "==> Herramientas de red (ping, traceroute) para Diagnóstico de red"
+echo "==> Herramientas de red (ping, traceroute, ip) para Diagnóstico e Inventario de red"
 missing=""
 command -v ping >/dev/null 2>&1 || missing="$missing iputils-ping"
 command -v traceroute >/dev/null 2>&1 || missing="$missing traceroute"
+command -v ip >/dev/null 2>&1 || missing="$missing iproute2"
 if [ -n "$missing" ]; then apt-get update -qq && apt-get install -y $missing; fi
 # Let non-root users (the service runs as 'turonet') send ping without raw sockets
 echo 'net.ipv4.ping_group_range = 0 2147483647' > /etc/sysctl.d/99-turonet-lab.conf

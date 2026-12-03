@@ -121,7 +121,7 @@ html.dark .hover\:bg-slate-800:hover { background-color: #6366f1; }
 /* Textos de color: versiones más claras para leerse sobre fondo oscuro */
 html.dark :is(.text-indigo-500, .text-indigo-600, .text-indigo-700, .hover\:text-indigo-600:hover):not(.glass-dark *) { color: #a5b4fc; }
 html.dark :is(.text-emerald-500, .text-emerald-600, .text-emerald-700) { color: #6ee7b7; }
-html.dark :is(.text-amber-600, .text-amber-700) { color: #fcd34d; }
+html.dark :is(.text-amber-600, .text-amber-700, .text-amber-800) { color: #fcd34d; }
 html.dark :is(.text-rose-500, .text-rose-600, .text-rose-700, .hover\:text-rose-600:hover) { color: #fda4af; }
 html.dark .text-violet-600 { color: #c4b5fd; }
 html.dark .text-indigo-50 { color: #e0e7ff; } /* texto de los bloques de código */
