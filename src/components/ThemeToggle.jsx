@@ -47,6 +47,12 @@ export default function ThemeToggle() {
     }
   }
 
+  // The command palette (Ctrl K) can switch the theme too
+  useEffect(() => {
+    window.addEventListener('toggle-theme', toggle)
+    return () => window.removeEventListener('toggle-theme', toggle)
+  })
+
   const dark = theme === 'dark'
   return (
     <motion.button

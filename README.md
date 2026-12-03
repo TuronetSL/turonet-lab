@@ -9,6 +9,7 @@ Panel personal para estudiar 1º de ASIR y controlar tu homelab de Proxmox desde
 - **Apuntes**: procedimientos con comandos y bloques de código copiables.
 - **Estudio**: temporizador pomodoro y estadísticas de horas.
 - **Herramientas**: calculadora de subredes, conversor, diagnóstico de red (ping, puertos, DNS, traceroute desde el servidor), monitor de servicios, inventario de red, chuletas de comandos (Linux, PowerShell, Cisco IOS y las tuyas) y Wake-on-LAN.
+- **Buscador global (Ctrl K)**: encuentra páginas, tareas, apuntes, asignaturas, tus próximas clases, máquinas, equipos de la red (por nombre o IP), servicios vigilados y comandos de las chuletas (Enter los copia). También entiende órdenes: `encender pfsense`, `apagar debian`, `reiniciar 101`, `ping 192.168.19.1`, `puertos pihole`, `dns google.com`, `traceroute 8.8.8.8`, y acciones rápidas como nueva tarea, escanear la red o cambiar de tema. Apagar y reiniciar siempre piden confirmación. En el móvil se abre con la lupa de arriba.
 - **App móvil**: se instala en el móvil como una app (PWA), con barra de navegación inferior.
 
 ```

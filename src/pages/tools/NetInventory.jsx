@@ -200,12 +200,12 @@ function ConfigCard({ st, onChange }) {
   )
 }
 
-export default function NetInventory() {
+export default function NetInventory({ params = {} }) {
   const toast = useToast()
   const [st, setSt] = useState(null)
   const [scanning, setScanning] = useState(false)
   const [filter, setFilter] = useState('all')
-  const [q, setQ] = useState('')
+  const [q, setQ] = useState(params.q || '')
   const [editing, setEditing] = useState(null)
 
   const load = () => api('GET', '/netscan').then(setSt).catch((e) => toast(e.message, 'error'))

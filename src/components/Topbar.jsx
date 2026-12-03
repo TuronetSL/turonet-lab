@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Bell, ChevronDown, ChevronRight, ListTodo, LogOut, NotebookPen, Search, Server, Settings, Timer, Wifi, WifiOff, FlaskConical } from 'lucide-react'
+import { Bell, ChevronDown, ChevronRight, LogOut, Search, Settings, Timer, Wifi, WifiOff, FlaskConical } from 'lucide-react'
 import { pageLabel } from './Sidebar.jsx'
 import { useNav } from '../nav.jsx'
 import { daysUntil, dueLabel, isOpen, useData, useLookups, useProxmox } from '../data.jsx'
 import { useTimer, clock } from '../timer.jsx'
 import { useAuth } from '../auth.jsx'
 import ThemeToggle from './ThemeToggle.jsx'
+import CommandPalette from './CommandPalette.jsx'
 
 function useClickOutside(open, close) {
   const ref = useRef(null)
@@ -21,102 +22,32 @@ function useClickOutside(open, close) {
 
 const dropdown = 'absolute right-0 z-50 mt-2 overflow-hidden rounded-2xl border border-white bg-white/95 p-1.5 shadow-2xl backdrop-blur-xl'
 
-function Row({ icon: Icon, title, sub, onClick }) {
-  return (
-    <button onClick={onClick} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-indigo-50">
-      <Icon size={14} className="shrink-0 text-slate-400" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[12px] font-medium text-slate-800">{title}</span>
-        {sub && <span className="block truncate text-[11px] text-slate-500">{sub}</span>}
-      </span>
-    </button>
-  )
-}
 
+/** Opens the command palette (search + quick actions). Ctrl K / ⌘K from anywhere. */
 function GlobalSearch() {
-  const { data } = useData()
-  const { vms } = useProxmox()
-  const { vmMeta } = useLookups()
-  const { navigate } = useNav()
-  const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
-  const inputRef = useRef(null)
-  const ref = useClickOutside(open, () => setOpen(false))
-
   useEffect(() => {
     const h = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        inputRef.current?.focus()
-        setOpen(true)
+        setOpen((o) => !o)
       }
     }
     window.addEventListener('keydown', h)
     return () => window.removeEventListener('keydown', h)
   }, [])
-
-  const results = useMemo(() => {
-    const s = q.trim().toLowerCase()
-    if (!s || !data) return null
-    return {
-      maquinas: vms.filter((v) => `${v.vmid} ${v.name} ${vmMeta.get(v.vmid)?.alias || ''} ${vmMeta.get(v.vmid)?.purpose || ''}`.toLowerCase().includes(s)).slice(0, 4),
-      tareas: data.tasks.filter((t) => t.title.toLowerCase().includes(s)).slice(0, 4),
-      apuntes: data.notes.filter((n) => `${n.title} ${n.tags} ${n.content}`.toLowerCase().includes(s)).slice(0, 4),
-    }
-  }, [q, data, vms, vmMeta])
-
-  const go = (page, params) => {
-    navigate(page, params)
-    setOpen(false)
-    setQ('')
-    inputRef.current?.blur()
-  }
-  const empty = results && !results.maquinas.length && !results.tareas.length && !results.apuntes.length
-  const Group = ({ title, children }) => (
-    <div className="mb-1">
-      <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{title}</p>
-      {children}
-    </div>
-  )
-
   return (
-    <div ref={ref} className="relative hidden md:block">
-      <label className="glass flex items-center gap-2 !rounded-full px-4 py-2">
+    <>
+      <button onClick={() => setOpen(true)} className="glass hidden items-center gap-2 !rounded-full px-4 py-2 text-left md:flex" aria-label="Buscar (Ctrl K)">
         <Search size={15} className="text-slate-400" />
-        <input
-          ref={inputRef}
-          value={q}
-          onChange={(e) => { setQ(e.target.value); setOpen(true) }}
-          onFocus={() => setOpen(true)}
-          onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
-          placeholder="Buscar máquinas, tareas, apuntes…"
-          className="w-52 bg-transparent text-[12px] text-slate-700 placeholder:text-slate-400 focus:outline-none lg:w-64"
-        />
+        <span className="w-52 text-[12px] text-slate-400 lg:w-64">Buscar o ejecutar una orden…</span>
         <kbd className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">Ctrl K</kbd>
-      </label>
-      <AnimatePresence>
-        {open && results && (
-          <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }} className={`${dropdown} left-0 w-full min-w-[320px]`}>
-            {empty && <p className="px-3 py-4 text-center text-[12px] text-slate-500">Sin resultados para “{q}”</p>}
-            {results.maquinas.length > 0 && (
-              <Group title="Máquinas">
-                {results.maquinas.map((v) => <Row key={v.vmid} icon={Server} title={`${v.vmid} · ${vmMeta.get(v.vmid)?.alias || v.name}`} sub={v.status === 'running' ? 'Encendida' : 'Apagada'} onClick={() => go('maquinas', { openId: v.vmid })} />)}
-              </Group>
-            )}
-            {results.tareas.length > 0 && (
-              <Group title="Tareas">
-                {results.tareas.map((t) => <Row key={t.id} icon={ListTodo} title={t.title} sub={dueLabel(t.due_date)} onClick={() => go('tareas', { openId: t.id })} />)}
-              </Group>
-            )}
-            {results.apuntes.length > 0 && (
-              <Group title="Apuntes">
-                {results.apuntes.map((n) => <Row key={n.id} icon={NotebookPen} title={n.title} sub={n.tags} onClick={() => go('apuntes', { openId: n.id })} />)}
-              </Group>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
+      </button>
+      <motion.button whileTap={{ scale: 0.92 }} onClick={() => setOpen(true)} className="glass flex h-10 w-10 items-center justify-center !rounded-full md:hidden" aria-label="Buscar">
+        <Search size={16} className="text-slate-600" />
+      </motion.button>
+      <CommandPalette open={open} onClose={() => setOpen(false)} />
+    </>
   )
 }
 
