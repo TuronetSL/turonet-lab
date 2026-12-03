@@ -254,9 +254,9 @@ En **Máquinas → (una máquina) → Snapshots** puedes crear un punto de resta
 
 ## 8. App en el móvil (PWA + HTTPS)
 
-Los móviles solo instalan una web como app si va por **HTTPS**. `install.sh` crea la primera vez tu propia autoridad de certificados (`certs/ca.crt`) y un certificado para el panel, y lo activa en el puerto **3443** (el 3001 por HTTP sigue funcionando).
+Los móviles solo instalan una web como app si va por **HTTPS**. `install.sh` crea la primera vez tu propia autoridad de certificados (`certs/ca.crt`) y un certificado para el panel, y lo activa en el puerto **3443**. A partir de ahí, si entras por `http://…:3001` el panel te manda solo a `https://…:3443` (para quitarlo: `HTTPS_REDIRECT=false` en `.env`).
 
-1. En el móvil abre `http://<ip-del-contenedor>:3001` → **Ajustes → App móvil** y sigue los pasos: descarga el certificado de la CA, instálalo (en iPhone, además, activa la confianza total) y abre `https://<ip>:3443`.
+1. En cada dispositivo nuevo, descarga la CA desde `http://<ip-del-contenedor>:3001/turonet-ca.crt` (esa dirección no redirige, para poder bajarla antes de confiar en el HTTPS) e instálala: en Windows, como «Entidades de certificación raíz de confianza»; en iPhone, además, activa la confianza total. Los pasos de Android e iPhone están en **Ajustes → App móvil**. Luego abre `https://<ip>:3443`.
 2. Chrome: **⋮ → Instalar aplicación** · Safari: **Compartir → Añadir a pantalla de inicio**.
 
 Para acceder por otra IP o nombre (p. ej. la IP de WireGuard), regenera el certificado añadiéndolos (la CA no cambia, no hay que reinstalarla en el móvil):

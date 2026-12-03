@@ -66,6 +66,21 @@ const TLS_CA = fromRoot(process.env.TLS_CA_FILE || 'certs/ca.crt')
 const HTTPS_PORT = Number(process.env.HTTPS_PORT) || 3443
 const tlsReady = !!(TLS_CERT && TLS_KEY && existsSync(TLS_CERT) && existsSync(TLS_KEY))
 
+// With HTTPS ready, plain HTTP sends you to the HTTPS address (HTTPS_REDIRECT=false turns it off).
+// Not for the CA certificate (a new device downloads it before trusting HTTPS) nor for requests from the server itself.
+const HTTPS_REDIRECT = tlsReady && process.env.HTTPS_REDIRECT !== 'false'
+const isLoopback = (ip = '') => ip === '::1' || ip.startsWith('127.') || ip.startsWith('::ffff:127.')
+if (HTTPS_REDIRECT) {
+  app.use((req, res, next) => {
+    if (req.secure || req.path === '/turonet-ca.crt' || isLoopback(req.socket.remoteAddress)) return next()
+    const h = req.hostname || ''
+    const host = h.includes(':') && !h.startsWith('[') ? `[${h}]` : h
+    if (!host) return next()
+    // Temporary redirect (302/307): a permanent one would stay cached in the browser if HTTPS is ever turned off
+    res.redirect(req.method === 'GET' || req.method === 'HEAD' ? 302 : 307, `https://${host}:${HTTPS_PORT}${req.originalUrl}`)
+  })
+}
+
 app.get('/api/auth', (req, res) =>
   res.json({ required: !!PASSWORD, logged: isLogged(req), https: tlsReady ? { port: HTTPS_PORT, ca: existsSync(TLS_CA) } : null }),
 )
