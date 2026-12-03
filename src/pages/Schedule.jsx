@@ -147,11 +147,12 @@ function WeekGrid({ schedule, now, onEdit, onNew }) {
   const days = DAYS.filter((d) => d.id <= 5 || schedule.some((c) => c.day === d.id))
   const starts = schedule.map((c) => toMin(c.start_time))
   const ends = schedule.map((c) => toMin(c.end_time))
-  const from = Math.floor(Math.min(8 * 60, ...starts) / 60) * 60
-  const to = Math.ceil(Math.max(14 * 60, ...ends) / 60) * 60
+  const from = Math.min(...starts) - 10
+  const to = Math.max(...ends) + 10
   const height = (to - from) * PX
-  const hours = []
-  for (let m = from; m <= to; m += 60) hours.push(m)
+  // The time axis shows the real start/end times of your classes (08:30, 09:25…), not round hours
+  const ticks = [...new Set([...starts, ...ends])].sort((a, b) => a - b)
+  const labels = ticks.filter((m, i) => i === 0 || (m - ticks[i - 1]) * PX >= 12)
   const nowMin = now.getHours() * 60 + now.getMinutes()
 
   const clickColumn = (e, day) => {
@@ -168,8 +169,8 @@ function WeekGrid({ schedule, now, onEdit, onNew }) {
           <div key={d.id} className={`pb-2 text-center text-[12px] font-semibold ${d.id === today ? 'text-indigo-600' : 'text-slate-500'}`}>{d.label}</div>
         ))}
         <div className="relative" style={{ height }}>
-          {hours.map((m) => (
-            <span key={m} className="absolute right-1 -translate-y-1/2 text-[10px] text-slate-400" style={{ top: (m - from) * PX }}>{fromMin(m)}</span>
+          {labels.map((m) => (
+            <span key={m} className="absolute right-1 -translate-y-1/2 text-[10px] tabular-nums text-slate-400" style={{ top: (m - from) * PX }}>{fromMin(m)}</span>
           ))}
         </div>
         {days.map((d) => (
@@ -180,7 +181,7 @@ function WeekGrid({ schedule, now, onEdit, onNew }) {
             className={`relative cursor-copy rounded-xl ${d.id === today ? 'bg-indigo-50/60' : 'bg-slate-50/70'}`}
             style={{ height }}
           >
-            {hours.slice(1, -1).map((m) => (
+            {ticks.map((m) => (
               <div key={m} className="pointer-events-none absolute inset-x-0 border-t border-slate-200/60" style={{ top: (m - from) * PX }} />
             ))}
             {classesOn(schedule, d.id).map((c) => {
@@ -197,8 +198,7 @@ function WeekGrid({ schedule, now, onEdit, onNew }) {
                   title={`${e.name} · ${c.start_time}–${c.end_time}${c.room ? ` · ${c.room}` : ''}`}
                 >
                   <p className="truncate text-[12px] font-semibold leading-tight text-slate-800">{e.code}</p>
-                  {h >= 34 && <p className="truncate text-[10px] text-slate-500">{c.start_time}–{c.end_time}</p>}
-                  {h >= 50 && c.room && <p className="truncate text-[10px] text-slate-500">{c.room}</p>}
+                  {h >= 34 && c.room && <p className="truncate text-[10px] text-slate-500">{c.room}</p>}
                 </button>
               )
             })}
